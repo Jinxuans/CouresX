@@ -187,7 +187,7 @@ if ($islogin != 1 || $userrow['uid'] != "1") {
                                             加价百分比 <span class="layui-font-12 layui-font-red">修改后随便点页面哪个地方就自动计算</span>
                                         </div>
                                         <div class="layui-input-wrap">
-                                            <input type="number" lay-affix="number" min="1" step="20" name="add" v-model="addForm.add" class="layui-input" placeholder="比如：100" @blur="tableRender()" @change="ddForm.add<=0?addForm.add=1:''" lay-filter="addForm_form_add">
+                                            <input type="number" lay-affix="number" min="1" step="20" name="add" v-model="addForm.add" class="layui-input" placeholder="比如：100" @change="onAddChange()" lay-filter="addForm_form_add">
                                         </div>
                                     </div>
                                     <span>&nbsp;%</span>
@@ -263,31 +263,33 @@ if ($islogin != 1 || $userrow['uid'] != "1") {
                 <div id="tableBoxID">
                     <div>
                         
-                        <form class="layui-form layui-row layui-col-space16">
+                        <form class="layui-form layui-row layui-col-space16" lay-filter="table_search_form" @submit.prevent="doSearch()">
                           <div class="layui-col-md4" style="padding-bottom: 0;">
                             <div class="layui-input-wrap">
-                              <input type="text" name="name" value="" placeholder="商品名称" class="layui-input" lay-affix="clear" @keydown.enter="$(`button[lay-filter='table_search_filter']`).click()">
+                              <input type="text" name="name" value="" placeholder="商品名称" class="layui-input" lay-affix="clear" @keydown.enter.prevent="doSearch()">
                             </div>
                           </div>
                           <div class="layui-col-md4" style="padding-bottom: 0;">
                             <div class="layui-input-wrap">
-                              <input type="text" name="cid" placeholder="商品ID" lay-affix="clear" class="layui-input" @keydown.enter="$(`button[lay-filter='table_search_filter']`).click()">
+                              <input type="text" name="cid" placeholder="商品ID" lay-affix="clear" class="layui-input" @keydown.enter.prevent="doSearch()">
                             </div>
                           </div>
                           <div class="layui-col-md4" style="padding-bottom: 0;">
                             <div class="layui-input-wrap">
-                              <input type="text" name="fenlei" placeholder="分类ID" lay-affix="clear" class="layui-input" @keydown.enter="$(`button[lay-filter='table_search_filter']`).click()">
+                              <input type="text" name="fenlei" placeholder="分类ID" lay-affix="clear" class="layui-input" @keydown.enter.prevent="doSearch()">
                             </div>
                           </div>
                           <div class="layui-btn-container layui-col-xs12">
-                            <button type="button"  class="layui-btn layui-btn-sm" style="margin-bottom: 0;" lay-submit lay-filter="table_search_filter">搜索</button>
-                            <button type="reset" class="layui-btn layui-btn-sm layui-btn-primary" style="margin-bottom: 0;" id="table_search_reset" >清理搜索条件</button>
+                            <button type="button" class="layui-btn layui-btn-sm" style="margin-bottom: 0;" @click="doSearch()">搜索</button>
+                            <button type="reset" class="layui-btn layui-btn-sm layui-btn-primary" style="margin-bottom: 0;" @click="resetSearch()">清理搜索条件</button>
+                            <button type="button" class="layui-btn layui-btn-sm layui-btn-primary" style="margin-bottom: 0;" @click="selectAllFiltered()">全选搜索结果</button>
+                            <button type="button" class="layui-btn layui-btn-sm layui-btn-primary" style="margin-bottom: 0;" @click="clearSelected()">清空已选</button>
                             
-                            <span class="layui-font-12 layui-font-green" style="margin-left:10px;">模糊搜索</span>
+                            <span class="layui-font-12 layui-font-green" style="margin-left:10px;">模糊搜索；表头复选框只勾选当前页</span>
                           </div>
                         </form>
                         <div>
-                            共 {{apiClassData.data.length}} 条&nbsp;|&nbsp;
+                            共 {{classTotal}} 条&nbsp;|&nbsp;搜索结果 {{filteredTotal}} 条&nbsp;|&nbsp;
                             <span>
                                 上游返回的价格可能是你的成本或者上游的系数，注意核对
                             </span>
@@ -304,10 +306,10 @@ if ($islogin != 1 || $userrow['uid'] != "1") {
         <div id="saveBox">
             <div class="layui-panel">
                 <div>
-                    当前加价(<span class="layui-font-red">{{addForm.add}}%</span>)&nbsp;&nbsp;已选择：<span class="layui-font-blue">{{addForm.list.length}}</span> 个
+                    当前加价(<span class="layui-font-red">{{addForm.add}}%</span>)&nbsp;&nbsp;已选择：<span class="layui-font-blue">{{selectedCount}}</span> 个
                 </div>
                 <div>
-                    <button type="button" class="layui-btn layui-btn-sm layui-bg-blue animate__animated animate__wobble " @click="saveSubmit()">
+                    <button type="button" class="layui-btn layui-btn-sm layui-bg-blue animate__animated animate__wobble " :class="{'layui-btn-disabled': saving}" :disabled="saving" @click="saveSubmit()">
                         <i class="layui-icon layui-icon-senior"></i>确认对接
                     </button>
                 </div>
@@ -319,25 +321,26 @@ if ($islogin != 1 || $userrow['uid'] != "1") {
 
 </html>
 
-<script id="apiClassData_table_name" type="text/html" >
-  <div class="apiClassData_table_name" data-content="{{ d.content?d.content:'暂无说明' }}">
-    {{ d.name }}
-  </div>
-</script>
-
-<script id="apiClassData_table_djstatus" type="text/html" >
-    {{# if(d.status2 != '未对接'){ }}
-        <div class="apiClassData_table_djstatus" data-status2_cid="{{ d.status2_cid.join(',') }}" style="text-decoration: underline;">
-            {{ d.status2 }}
-        </div>
-    {{# } else { }}
-        <div >
-            {{ d.status2 }}
-        </div>
-    {{# } }}
-</script>
-
 <script>
+    // 上游商品列表不放进 Vue 响应式：上万条数据做深层 Proxy 很慢，layui 渲染时往行对象写 LAY_* 字段还会反复触发响应
+    const TABLE_ID = 'apiClassData_tableID';
+    const classStore = {
+        all: [],              // 上游返回的全部商品
+        filtered: [],         // 当前搜索结果
+        selected: new Map(),  // 已勾选商品：cid -> 行对象
+        curr: 1,              // 表格当前页
+        limit: 100,           // 表格每页条数
+        reqSeq: 0,            // 商品列表请求序号，丢弃切换货源前发出的旧响应
+    };
+    const toStr = v => (v === undefined || v === null) ? '' : String(v);
+    // 上游字段原样进 HTML 会被注入脚本，模板统一转义
+    const escHtml = v => toStr(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+    const rowKey = row => toStr(row.cid);
+    const netError = loadIndex => {
+        layer.close(loadIndex);
+        layer.msg('网络异常，请重试', {icon: 2});
+    };
+
     const app = Vue.createApp({
         data(){
             return{
@@ -358,16 +361,17 @@ if ($islogin != 1 || $userrow['uid'] != "1") {
                 huoyuanData: {
                     data: [],
                 },
-                apiClassData: {
-                    data: [],
-                },
                 fenleiData: {
                     data: [],
                 },
+                classTotal: 0,
+                filteredTotal: 0,
+                selectedCount: 0,
+                saving: false,
+                saveBox_height: 0,
                 addForm: {
                     fenlei: 0,
                     add: 120,
-                    list: [],
                     yunsuan: '*',
                     premier: 'cid',
                     search1: 0,// 搜索是否保留已勾选数据方案
@@ -382,35 +386,96 @@ if ($islogin != 1 || $userrow['uid'] != "1") {
                 layer.close(loadIndex);
                 setTimeout(()=>{
                     $("#djTool").show();
+                    // 显示后才量得到底部操作栏高度
+                    _this.saveBox_height = $("#saveBox").outerHeight() || 0;
                 },300)
                 _this.getHuoyuan();
                 _this.getFenlei();
             })
             
             layui.use(()=>{
-                
+                _this.bindEvents();
             })
         },
-        computed:{
-            saveBox_height(){
-                return $("#saveBox").height();
-            }
-        },
         methods: {
-            formRender(formFilter){
+            formRender(){
                 const _this = this;
                 layui.use(()=>{
-                    if(!formFilter){
-                        
-                    }else{
-                        
-                    }
                     layui.form.val('huoyuanConfig_form_filter',_this.huoyuanConfig_form);
                     layui.form.val('addForm_form_filter',_this.addForm);
                     setTimeout(()=>{
                         layui.form.render();
                     },0)
-                    
+                });
+            },
+            // 所有 layui / jQuery 事件只绑定一次；原来在表格 done 里绑定，每次重绘都会叠加
+            bindEvents(){
+                const _this = this;
+                
+                layui.form.on('select(huoyuanConfig_form_huoyuan)',(data)=>{
+                    if(data.value != _this.huoyuanConfig_form.hid){
+                        _this.huoyuanConfig_form.hid = data.value;
+                        _this.applyHuoyuanDefault(data.value);
+                        _this.formRender();
+                        _this.getApiClass(_this.huoyuanConfig_form.hid);
+                    }
+                })
+                layui.form.on('select(huoyuanConfig_form_postType)',(data)=>{
+                    if(data.value != _this.huoyuanConfig_form.postType){
+                        _this.huoyuanConfig_form.postType = data.value;
+                        _this.formRender();
+                    }
+                })
+                layui.form.on('select(addForm_form_fenlei)',(data)=>{
+                    if(data.value != _this.addForm.fenlei){
+                        _this.addForm.fenlei = data.value;
+                        _this.formRender();
+                    }
+                })
+                layui.form.on('select(addForm_form_yunsuan)',(data)=>{
+                    if(data.value != _this.addForm.yunsuan){
+                        _this.addForm.yunsuan = data.value;
+                        _this.formRender();
+                    }
+                })
+                layui.form.on('select(addForm_form_search1)',(data)=>{
+                    if(data.value != _this.addForm.search1){
+                        _this.addForm.search1 = data.value;
+                        _this.formRender();
+                    }
+                })
+                layui.form.on('input-affix(addForm_form_add)',(data)=>{
+                    _this.addForm.add = data.elem.value;
+                    _this.onAddChange();
+                })
+                
+                layui.table.on('checkbox(apiClassData_table)', function(obj){
+                    if(obj.type == 'all'){
+                        // 表头复选框只作用于当前页
+                        (layui.table.cache[TABLE_ID] || []).forEach(row => {
+                            if(row && typeof row === 'object' && !Array.isArray(row)){
+                                _this.setSelected(row, obj.checked);
+                            }
+                        });
+                    }else{
+                        _this.setSelected(obj.dataCache || obj.data, obj.checked);
+                    }
+                    _this.selectedCount = classStore.selected.size;
+                });
+                
+                // 事件委托：不再给每一行单独绑定
+                $(document).on('mouseenter', '.apiClassData_table_name', function(){
+                    layer.tips("<div style='word-wrap: break-word;'>"+$('<div>').text(toStr(this.dataset.content).trim()).html()+"</div>", this,{
+                        tips: [1,'#16b777'],
+                        time: 0,
+                    });
+                }).on('mouseenter', '.apiClassData_table_djstatus', function(){
+                    layer.tips("<div style='word-wrap: break-word;'>已对接本商品的本地商品ID ↓<hr style='margin: 0;' />"+$('<div>').text(toStr(this.dataset.status2_cid)).html()+"</div>", this,{
+                        tips: [3,'#16b777'],
+                        time: 0,
+                    });
+                }).on('mouseleave', '.apiClassData_table_name, .apiClassData_table_djstatus', function(){
+                    layer.closeAll('tips');
                 });
             },
             // 按货源类型套用商品列表默认值：原生 /api/v1/open 与 29兼容 的路径、成功码、数据字段完全不同
@@ -436,42 +501,20 @@ if ($islogin != 1 || $userrow['uid'] != "1") {
                 },{emulateJSON:true}).then(r=>{
                     layer.close(loadIndex);
                     if(r.data.code == 1){
-                        _this.huoyuanData.data = r.data.data;
+                        _this.huoyuanData.data = r.data.data || [];
+                        if(!_this.huoyuanData.data.length){
+                            layer.msg('暂无货源，请先添加货源');
+                            return;
+                        }
                         
-                        _this.huoyuanConfig_form.hid = r.data.data[0].hid;
-                        
+                        _this.huoyuanConfig_form.hid = _this.huoyuanData.data[0].hid;
                         _this.applyHuoyuanDefault(_this.huoyuanConfig_form.hid);
-                        
                         _this.formRender();
-                        
                         _this.getApiClass(_this.huoyuanConfig_form.hid);
-                        
-                        layui.form.on('select(huoyuanConfig_form_huoyuan)',(data)=>{
-                            if(data.value != _this.huoyuanConfig_form.hid){
-                                _this.huoyuanConfig_form.hid = data.value;
-                                
-                                _this.apiClassData.data = [];
-                                
-                                _this.applyHuoyuanDefault(data.value);
-                                
-                                _this.formRender();
-                        
-                                _this.getApiClass(_this.huoyuanConfig_form.hid);
-                            }
-                        })
-                        layui.form.on('select(huoyuanConfig_form_postType)',(data)=>{
-                            if(data.value != _this.huoyuanConfig_form.postType){
-                                _this.huoyuanConfig_form.postType = data.value;
-                               
-                                _this.formRender();
-                        
-                            }
-                        })
-                        
                     }else{
                         layer.msg(r.data.msg?r.data.msg:"异常，请重试！");
                     }
-                })
+                }).catch(()=>netError(loadIndex))
             },
             getApiClass(hid){
                 layer.closeAll('msg');
@@ -481,10 +524,8 @@ if ($islogin != 1 || $userrow['uid'] != "1") {
                     return false;
                 }
                 
-                _this.addForm.list = [];
-                
-                _this.apiClassData.data = [];
-                -_this.apiClassData_table_init();
+                const seq = ++classStore.reqSeq;
+                _this.setClassData([]);
                 
                 layui.use(()=>{
                     let data = layui.form.val('huoyuanConfig_form_filter');
@@ -492,320 +533,219 @@ if ($islogin != 1 || $userrow['uid'] != "1") {
                     let loadIndex = layer.load(0);
                     axios.post('/api/duijie.php?act=apiClassGet',data,{emulateJSON:true}).then(r=>{
                         layer.close(loadIndex);
+                        // 请求期间已切换货源，丢弃旧结果
+                        if(seq !== classStore.reqSeq){
+                            return;
+                        }
                         if(r.data.code == 1){
-                            _this.apiClassData.data = r.data.data;
-                            _this.apiClassData.data.map(i=>{
-                                // if(i.status != 1){
-                                    // i.LAY_DISABLED = true;
-                                // }
-                            })
-                            
-                            _this.apiClassData_table_init();
+                            const rows = Array.isArray(r.data.data) ? r.data.data : Object.values(r.data.data || {});
+                            _this.setClassData(rows.filter(i => i && typeof i === 'object' && !Array.isArray(i)));
                         }else{
                             layer.msg(r.data.msg?r.data.msg:"异常，请重试！");
                         }
-                    })
-                    
+                    }).catch(()=>netError(loadIndex))
                 })
-                
             },
-            tableRender(){
-                let loadIndex = layer.msg('计算中...', {
-                    icon: 16,
-                    shade: 0.01,
-                    time: 0,
-                  })
-                layui.use(()=>{
-                    layui.table.reloadData('apiClassData_tableID');
-                    layer.close(loadIndex);
-                })  
+            setClassData(rows){
+                classStore.all = rows;
+                classStore.selected.clear();
+                this.selectedCount = 0;
+                this.classTotal = rows.length;
+                this.applyFilter();
             },
-            apiClassData_table_init(){
+            // 本地搜索：过滤数据后重绘第一页；原来是对上万行逐行 find + css 显隐
+            applyFilter(){
+                const field = layui.form.val('table_search_form') || {};
+                const kwName = toStr(field.name).trim();
+                const kwCid = toStr(field.cid).trim();
+                const kwFenlei = toStr(field.fenlei).trim();
+                classStore.filtered = (kwName || kwCid || kwFenlei)
+                    ? classStore.all.filter(item => toStr(item.name).includes(kwName) && toStr(item.cid).includes(kwCid) && toStr(item.fenlei).includes(kwFenlei))
+                    : classStore.all;
+                this.filteredTotal = classStore.filtered.length;
+                this.renderClassTable(1);
+            },
+            doSearch(){
+                if(this.addForm.search1 != 1){
+                    // 搜索后清除搜索前勾选的数据
+                    this.clearSelected(false);
+                }
+                this.applyFilter();
+            },
+            resetSearch(){
+                // reset 按钮的点击回调先于表单重置执行，等输入框清空后再搜索
+                setTimeout(() => this.doSearch(), 0);
+            },
+            setSelected(row, checked){
+                if(!row){
+                    return;
+                }
+                // 换页重绘时 layui 按 LAY_CHECKED 回显勾选
+                row.LAY_CHECKED = !!checked;
+                if(checked){
+                    classStore.selected.set(rowKey(row), row);
+                }else{
+                    classStore.selected.delete(rowKey(row));
+                }
+            },
+            selectAllFiltered(){
+                classStore.filtered.forEach(row => this.setSelected(row, true));
+                this.selectedCount = classStore.selected.size;
+                this.renderClassTable(classStore.curr);
+            },
+            clearSelected(rerender = true){
+                classStore.selected.forEach(row => {
+                    row.LAY_CHECKED = false;
+                });
+                classStore.selected.clear();
+                this.selectedCount = 0;
+                if(rerender){
+                    this.renderClassTable(classStore.curr);
+                }
+            },
+            onAddChange(){
+                if(!(Number(this.addForm.add) > 0)){
+                    this.addForm.add = 1;
+                }
+                // 只重绘当前页的对接系数
+                this.renderClassTable(classStore.curr);
+            },
+            // 与后端 save 一致：上游价格 × 加价百分比
+            calcPrice(price){
+                const p = Number(price);
+                if(price === undefined || price === null || price === '' || isNaN(p)){
+                    return '上游未返回价格';
+                }
+                return (p * (Number(this.addForm.add) / 100)).toFixed(3);
+            },
+            // 本地分页：DOM 里只有当前页，上万条也不卡
+            renderClassTable(curr){
                 const _this = this;
-                let loadIndex = layer.load(0);
+                const boxWidth = $("#tableBoxID").width();
                 layui.use(()=>{
                     layui.table.render({
                         elem: '#apiClassData_table',
-                        id: "apiClassData_tableID",
+                        id: TABLE_ID,
                         cellExpandedMode: 'tips',
-                        width: $("#tableBoxID").width() - 10,
-                        data: _this.apiClassData.data,
+                        // 容器还隐藏时宽度为 0，交给 layui 自适应
+                        width: boxWidth > 10 ? boxWidth - 10 : undefined,
+                        data: classStore.filtered,
+                        page: {
+                            curr: curr || 1,
+                            layout: ['count', 'prev', 'page', 'next', 'limit', 'skip'],
+                        },
+                        limit: classStore.limit,
+                        limits: [50, 100, 200, 500],
+                        text: {
+                            none: '暂无数据',
+                        },
                         cols: [[
                             {
-                              checkbox: true,
-                              fixed: 'left' ,
+                                type: 'checkbox',
+                                fixed: 'left',
                             },
                             {
                                 field: 'cid',
                                 title: '云ID',
                                 width: 70,
                                 align: "center",
+                                templet: d => escHtml(d.cid),
                             },
                             {
                                 field: 'price',
                                 title: '对接系数',
                                 width: 100,
                                 align: "center",
-                                templet: '<span>{{= isNaN((d.price*(vm.addForm.add/100)).toFixed(4))?"上游未返回价格":(d.price*(vm.addForm.add/100)).toFixed(3) }}</span>',
+                                templet: d => _this.calcPrice(d.price),
                             },
                             {
                                 field: 'name',
                                 title: '商品名称',
-                                templet: '#apiClassData_table_name',
                                 minWidth: 200,
+                                templet: d => `<div class="apiClassData_table_name" data-content="${escHtml(toStr(d.content).trim() || '暂无说明')}">${escHtml(d.name)}</div>`,
                             },
                             {
                                 field: 'fenlei',
                                 title: '云分类ID',
                                 width: 100,
                                 align: "center",
-                                templet: '{{ d.fenlei=== undefined ?"上游未返回分类ID":d.fenlei }}',
+                                templet: d => d.fenlei === undefined ? '上游未返回分类ID' : escHtml(d.fenlei),
                             },
                             {
                                 field: 'price',
                                 title: '云端成本/系数',
                                 width: 100,
                                 align: "center",
-                                templet: '{{ d.price=== undefined ?"上游未返回价格":d.price }}',
+                                templet: d => d.price === undefined ? '上游未返回价格' : escHtml(d.price),
                             },
                             {
                                 field: 'status2',
                                 title: '对接状态',
                                 width: 80,
                                 align: "center",
-                                templet: '#apiClassData_table_djstatus',
+                                templet: d => d.status2 != '未对接'
+                                    ? `<div class="apiClassData_table_djstatus" data-status2_cid="${escHtml((d.status2_cid || []).join(','))}" style="text-decoration: underline;">${escHtml(d.status2)}</div>`
+                                    : `<div>${escHtml(d.status2)}</div>`,
                             },
                         ]],
                         even: true,
                         size: 'sm',
-                        done: function(res, curr, count){
-                            layer.close(loadIndex);
-                            
-                            let resData = res.data;
-                            let that = this.elem.next();
-                            
-                            $("#table_search_reset").on("click",()=>{
-                                let resetLoad = layer.load(0);
-                                setTimeout(()=>{
-                                    layer.close(resetLoad);
-                                    $("button[lay-filter='table_search_filter']").click();
-                                },10)
-                            })
-                            
-                            // 本地搜索
-                            layui.form.on('submit(table_search_filter)', function(data){
-                                
-                                let searchLoad = layer.load(0);
-                                setTimeout(()=>{
-                                    try {
-                                        let field = data.field; // 获得表单字段
-                                        // 按字面文本包含匹配（不当正则）；上游字段可能是数字或缺失，统一转成字符串
-                                        const str = v => (v === undefined || v === null) ? '' : String(v);
-                                        const kwName = str(field.name), kwCid = str(field.cid), kwFenlei = str(field.fenlei);
-                                        
-                                        resData.forEach(function(item,index) {
-                                            let tr = that.find(".layui-table-box tbody tr[data-index='" + index + "']");
-                                            if (str(item.name).includes(kwName) && str(item.cid).includes(kwCid) && str(item.fenlei).includes(kwFenlei)) {
-                                                tr.css("display", "");
-                                            } else {
-                                                tr.css("display", "none");
-                                            }
-                                            
-                                        });
-                                        
-                                        if(_this.addForm.search1 == 1){
-                                            
-                                        }else{
-                                            // 取消搜索前所有勾选的所有数据
-                                            _this.addForm.list =[];
-                                            layui.table.setRowChecked('apiClassData_tableID', {
-                                              index: 'all', // 所有行
-                                              checked: false // 此处若设置 true，则表示全选
-                                            });
-                                        }
-                                    } finally {
-                                        layer.close(searchLoad);
-                                    }
-                                },0)
-                                // 执行搜索重载
-                                return false; // 阻止默认 form 跳转
-                              });
-                            
-                            layui.table.on('checkbox(apiClassData_table)', function(obj){
-                                if(obj.checked){
-                                    if(obj.type == 'all'){
-                                        
-                                        let allIndex = [];
-                                        resData.forEach(function(item,index) {
-                                            let tr = that.find(".layui-table-box tbody tr[data-index='" + index + "']");
-                                            if(tr.css('display') != 'none'){
-                                                allIndex.push(item);
-                                            }
-                                            
-                                        });
-                                        
-                                        if(_this.addForm.search1 == 1){
-                                            let  allIndex_new= _this.addForm.list.concat(allIndex).filter((obj, index, self) => self.findIndex(o => o.cid === obj.cid) === index);
-                                            
-                                            layui.table.setRowChecked('apiClassData_tableID', {
-                                              index: 'all', // 所有行
-                                              checked: false // 此处若设置 true，则表示全选
-                                            });
-                                            // 保留搜索前已勾选数据
-                                            layui.table.setRowChecked('apiClassData_tableID', {
-                                              index: allIndex_new.map(i=>i.LAY_INDEX),
-                                            });
-                                            _this.addForm.list = allIndex_new;
-                                        }else{
-                                            
-                                            // 如果有就全部取消
-                                            if(_this.addForm.list.length){
-                                                layui.table.setRowChecked('apiClassData_tableID', {
-                                                  index: 'all', // 所有行
-                                                  checked: false // 此处若设置 true，则表示全选
-                                                });
-                                                _this.addForm.list = [];
-                                                return
-                                            }
-                                            // 不保留搜索前已勾选数据
-                                            
-                                            layui.table.setRowChecked('apiClassData_tableID', {
-                                              index: 'all', // 所有行
-                                              checked: false // 此处若设置 true，则表示全选
-                                            });
-                                            layui.table.setRowChecked('apiClassData_tableID', {
-                                              index: allIndex.map(i=>i.LAY_INDEX),
-                                            });
-                                            _this.addForm.list = allIndex;
-                                        }
-                                        
-                                    }else{
-                                        console.log(obj)
-                                        _this.addForm.list.push(obj.dataCache)
-                                    }
-                                }else{
-                                    if(obj.type == 'all'){
-                                        layui.table.setRowChecked('apiClassData_tableID', {
-                                          index: 'all', // 所有行
-                                          checked: false // 此处若设置 true，则表示全选
-                                        });
-                                        _this.addForm.list = [];
-                                    }else{
-                                        _this.addForm.list =  _this.addForm.list.filter(item => item.cid != obj.dataCache.cid)
-                                    }
-                                     
-                                }
-                                
-                            });
-                            
-                            $(".apiClassData_table_name").on('mouseenter', function(){
-                                var elem = this;
-                                layer.tips("<div style='word-wrap: break-word;'>"+$('<div>').text(elem.dataset.content.trim()).html()+"</div>", elem,{
-                                    tips: [1,'#16b777'],
-                                    time: 0,
-                                }); //在元素的事件回调体中，follow直接赋予this即可
-                            });
-                            $(".apiClassData_table_name").on('mouseleave', function(){
-                                layer.closeAll('tips');
-                            });
-                            
-                            $(".apiClassData_table_djstatus").on('mouseenter', function(){
-                                var elem = this;
-                                layer.tips("<div style='word-wrap: break-word;'>已对接本商品的本地商品ID ↓<hr style='margin: 0;' />"+$('<div>').text(elem.dataset.status2_cid).html()+"</div>", elem,{
-                                    tips: [3,'#16b777'],
-                                    time: 0,
-                                }); //在元素的事件回调体中，follow直接赋予this即可
-                            });
-                            $(".apiClassData_table_djstatus").on('mouseleave', function(){
-                                // layer.closeAll('tips');
-                            });
-                            
-                        }
-                        
+                        done: function(res, curr){
+                            classStore.curr = curr;
+                            classStore.limit = this.limit;
+                        },
                     })
-  
                 })
             },
             getFenlei(){
                 const _this = this;
-                
-                layui.use(()=>{
+                let loadIndex = layer.load(0);
+                axios.post('/api/duijie.php?act=fenleiGet',{
                     
-                    let loadIndex = layer.load(0);
-                    axios.post('/api/duijie.php?act=fenleiGet',{
-                        
-                    },{emulateJSON:true}).then(r=>{
-                        layer.close(loadIndex);
-                        if(r.data.code == 1){
-                            _this.fenleiData.data = r.data.data;
-                            
-                            _this.addForm.fenlei = r.data.data[0].id;
-                            _this.formRender();
-                            
-                            layui.form.on('select(addForm_form_fenlei)',(data)=>{
-                                if(data.value != _this.addForm.fenlei){
-                                    _this.addForm.fenlei = data.value;
-                                    _this.formRender();
-                            
-                                    // _this.getApiClass(_this.huoyuanConfig_form.hid);
-                                }
-                            })
-                            
-                            layui.form.on('select(addForm_form_yunsuan)',(data)=>{
-                                if(data.value != _this.addForm.yunsuan){
-                                    _this.addForm.yunsuan = data.value;
-                                    _this.formRender();
-                            
-                                    // _this.getApiClass(_this.huoyuanConfig_form.hid);
-                                }
-                            })
-                            
-                            layui.form.on('select(addForm_form_search1)',(data)=>{
-                                if(data.value != _this.addForm.search1){
-                                    _this.addForm.search1 = data.value;
-                                    _this.formRender();
-                            
-                                    // _this.getApiClass(_this.huoyuanConfig_form.hid);
-                                }
-                            })
-                            
-                            layui.form.on('input-affix(addForm_form_add)',(data)=>{
-                                let elem = data.elem;
-                                _this.addForm.add = elem.value;
-                                _this.tableRender();
-                            })
-                            
-                        }else{
-                            layer.msg(r.data.msg?r.data.msg:"异常，请重试！");
+                },{emulateJSON:true}).then(r=>{
+                    layer.close(loadIndex);
+                    if(r.data.code == 1){
+                        _this.fenleiData.data = r.data.data || [];
+                        if(!_this.fenleiData.data.length){
+                            layer.msg('暂无分类，请先添加分类');
+                            return;
                         }
-                    })
-                    
-                })
-                
+                        _this.addForm.fenlei = _this.fenleiData.data[0].id;
+                        _this.formRender();
+                    }else{
+                        layer.msg(r.data.msg?r.data.msg:"异常，请重试！");
+                    }
+                }).catch(()=>netError(loadIndex))
             },
             saveSubmit(){
                 const _this = this;
-                if(!_this.addForm.list.length){
+                if(_this.saving){
+                    return false;
+                }
+                const list = Array.from(classStore.selected.values());
+                if(!list.length){
                     layer.msg("请先选择需要对接的商品！");
                     return false;
                 }
                 
-                if(_this.addForm.add < 0){
-                    layer.msg("加价百分比必须大于1%");
+                if(!(Number(_this.addForm.add) > 0)){
+                    layer.msg("加价百分比必须大于0");
                     return false;
                 }
                 
-                let loadIndex = layer.load(0);
-                _this.addForm.list.sort(function(a, b) {
-                  return b[_this.addForm.premier] - a[_this.addForm.premier];
-                });
+                const premier = _this.addForm.premier;
+                list.sort((a, b) => (Number(b[premier]) || 0) - (Number(a[premier]) || 0));
+                // 只提交后端用到的字段，去掉 status2_cid、LAY_* 等，上万条时请求体小很多
+                const payload = list.map(i => ({cid: i.cid, name: i.name, content: i.content, price: i.price}));
                 
+                _this.saving = true;
+                let loadIndex = layer.load(0);
                 axios.post("/api/duijie.php?act=save",{
                     fenlei:_this.addForm.fenlei,
                     add: _this.addForm.add,
                     hid: _this.huoyuanConfig_form.hid,
                     yunsuan:  _this.addForm.yunsuan,
-                    list: JSON.stringify(_this.addForm.list),
+                    list: JSON.stringify(payload),
                 },{emulateJSON:true}).then(r=>{
                     layer.close(loadIndex);
                     if(r.data.code == 1){
@@ -813,6 +753,8 @@ if ($islogin != 1 || $userrow['uid'] != "1") {
                     }else{
                         layer.msg(r.data.msg?r.data.msg:"异常，请重试！");
                     }
+                }).catch(()=>netError(loadIndex)).finally(()=>{
+                    _this.saving = false;
                 })
             },
         },

@@ -157,30 +157,24 @@ switch ($act) {
         
         $data = $classRows;
         
+        // 一次查出本货源已对接的本地商品，按上游 cid(noun) 分组；
+        // 原来每个上游商品查一次库（上万次查询），且不限货源，别的货源同 cid 的商品也会被误判为已对接
+        $dockedMap = [];
+        $dockedResult = $DB->query("select cid,noun from taixue_wangke_class where docking='{$hid}'");
+        if ($dockedResult) {
+            while ($row = $DB->fetch($dockedResult)) {
+                $dockedMap[(string)$row['noun']][] = $row['cid'];
+            }
+        }
         
         foreach ($data as $key => $value) {
             if (!is_array($value)) {
                 continue;
             }
-            
-            $data[$key]["status2"] = "未对接";
-            $data[$key]["status2_cid"] = [];
-            
-            $noun = [];
-            // 上游返回的 cid 写进 SQL 前先转义
-            $valueCid = isset($value['cid']) && is_scalar($value['cid']) ? $DB->escape((string)$value['cid']) : '';
-            $nounResult = $DB->query("select cid from taixue_wangke_class where noun='{$valueCid}' ");
-            while ($row = $DB->fetch($nounResult)) {
-                $noun[] = $row;
-            }
-            if(empty(count($noun))){
-            }else{
-                $data[$key]["status2"] = "已对接 | ".count($noun)." 个";
-                $data[$key]["status2_cid"] = array_map(function($item) {
-                    return $item['cid'];
-                }, $noun);
-            }
-            
+            $valueCid = isset($value['cid']) && is_scalar($value['cid']) ? (string)$value['cid'] : '';
+            $docked = ($valueCid !== '' && isset($dockedMap[$valueCid])) ? $dockedMap[$valueCid] : [];
+            $data[$key]["status2"] = $docked ? "已对接 | ".count($docked)." 个" : "未对接";
+            $data[$key]["status2_cid"] = $docked;
         }
         
         exit(json_encode(["code"=>1,"data"=> $data,"count"=>count($data)]));
@@ -221,6 +215,8 @@ switch ($act) {
         $max_sort = $max_sort_row ? (int)$max_sort_row["sort"] : 0;
         $errorNum = 0;
         $index = 0;
+        // 上万条逐条自动提交每条都要刷一次盘，放进一个事务里一次提交
+        $DB->query("BEGIN");
         foreach ($list as $value) {
             $index++;
             if (!is_array($value)) {
@@ -238,8 +234,9 @@ switch ($act) {
                 $errorNum = $errorNum + 1;
             }
         }
+        $DB->query("COMMIT");
         
-        exit(json_encode(["code"=>1,"data"=>$list,"okNum"=>$listCount - $errorNum,"errorNum"=> $errorNum]));
+        exit(json_encode(["code"=>1,"okNum"=>$listCount - $errorNum,"errorNum"=> $errorNum]));
         
         break;
     default:
