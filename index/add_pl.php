@@ -201,14 +201,17 @@ $_SESSION['addsalt'] = $addsalt;
                         
                         <template v-if="class1.length > 0">
                             <div class="" style="margin-bottom:10px; text-align: right;" v-if="nowGlass.nocheck">
-                                <button type="button" @click="add" value="立即提交" class="layui-btn layui-bg-blue" />
-                                <i class="layui-icon layui-icon-release"></i> 提交
+                                <button type="button" @click="add" class="layui-btn layui-bg-blue" :class="{'layui-btn-disabled': submitting}" :disabled="submitting">
+                                    <i class="layui-icon layui-icon-release"></i> 提交
                                 </button>
                             </div>
                             <div style="margin-bottom:10px;text-align: right;" v-else class="">
-                                <button type="button" @click="get" value="查询课程" class="layui-btn layui-bg-blue" />
-                                <i class="layui-icon layui-icon-search"></i> 查课
-                                <button class=" layui-btn " :class="nochake!=1?'layui-btn-disabled':''" style="margin-left: 6px; " type="button" @click="add" value="提交订单" /><i class="layui-icon layui-icon-release"></i> 提交</button>
+                                <button type="button" @click="get" class="layui-btn layui-bg-blue" :class="{'layui-btn-disabled': querying}" :disabled="querying">
+                                    <i class="layui-icon layui-icon-search"></i> 查课
+                                </button>
+                                <button class="layui-btn" :class="{'layui-btn-disabled': nochake != 1 || submitting || querying}" :disabled="submitting || querying" style="margin-left: 6px;" type="button" @click="add">
+                                    <i class="layui-icon layui-icon-release"></i> 提交
+                                </button>
                                 <!--<button class="btn btn-label btn-round btn-warning" type="reset"  value="重置"><label><i class="mdi mdi-delete-empty"></i></label> 重置</button>-->
                             </div>
                         </template>
@@ -251,24 +254,22 @@ $_SESSION['addsalt'] = $addsalt;
                                 <el-collapse-item v-for="(rs,rs_key) in row" :key="rs_key" :name="rs_key">
                                     <template #title>
                                         <div style="display: flex; align-items: center; font-size: 14px; white-space: nowrap; overflow: hidden;height: 100%;">
-                                            <div @click.stop="console.log(1)">
+                                            <!-- 点复选框不要顺带折叠/展开 -->
+                                            <div v-if="rs.ok" @click.stop>
                                                 <input lay-filter="selectAll" :data-key="rs_key" type="checkbox" value="0">
                                             </div>
-                                            <div v-if="rs.msg=='查询成功'" style="margin:0 5px;">
-                                                <b style="color: #67C23A;">{{rs.msg}}</b>
-                                            </div>
-                                            <div v-else-if="rs.msg!='查询成功'">
-                                                <b style="color: red;">{{rs.msg}}</b>
+                                            <div style="margin:0 5px;">
+                                                <b :style="{color: rs.ok ? '#67C23A' : 'red'}">{{rs.msg}}</b>
                                             </div>
                                             <div style="overflow-x: auto; overflow-y: hidden;height: 100%;">
-                                                <b>{{rs.userName}}<b /> {{ rs.userinfo}}</b>
+                                                <b>{{rs.userName}}</b> {{ rs.userinfo }}
                                             </div>
 
                                         </div>
                                     </template>
                                     <div v-for="(res,res_key) in rs.data" :key="res_key" style="margin-bottom: 5px; font-size: 13px; padding-left: 10px; display: flex; align-items: center;">
                                         
-                                        <input type="checkbox" name="checkbox" :class="['checkboxC'+`${rs_key}`]" :title="res.name" :value="res.name" :data-data="JSON.stringify({res:res,rs:rs,z:{top:rs_key,now:res_key}})" lay-filter="demo-checkbox-filter" :disabled="/错误|异常|失败/.test(res.name)||/错误|异常|失败/.test(res.id)||/错误|异常|失败/.test(res.msg)">
+                                        <input type="checkbox" name="checkbox" :class="'checkboxC' + rs_key" :title="res.name" :value="res.name" :data-top="rs_key" :data-now="res_key" lay-filter="demo-checkbox-filter" :disabled="isBadCourse(res)">
                                         
                                         &nbsp;&nbsp;
                                         <el-tooltip v-if="res.id" class="item" effect="dark" :content="res.id?('ID：'+res.id):''" placement="top-end">
@@ -363,8 +364,6 @@ $_SESSION['addsalt'] = $addsalt;
 
 </div>
 
-<script src="/assets/toc/string-similarity.min.js?v=4.0.4"></script>
-
 <?php include_once($root . '/index/components/footer.php'); ?>
 
 <script>
@@ -376,6 +375,13 @@ $_SESSION['addsalt'] = $addsalt;
 </script>
 
 <script>
+    // 提示层居中
+    const centerOffset = function() {
+        return [Math.floor($(window).height() / 2) + 'px', Math.floor($(window).width() / 2) + 'px'];
+    };
+    // 课程名/ID/提示里带这些字的是上游返回的错误项，不能勾选
+    const BAD_COURSE_RE = /错误|异常|失败/;
+
     const app = Vue.createApp({
         data(){
             return{
@@ -388,84 +394,27 @@ $_SESSION['addsalt'] = $addsalt;
                 check_row: [],
                 userinfo: '',
                 cid: '',
-                miaoshua: '',
                 class1: [],
-                class3: [],
-                activems: false,
-                checked: false,
                 content: '',
-                noInfo: false,
-                has_getnoun: false,
                 user_money: 0,
-                qd_notice: <?= json_encode((string)$conf['qd_notice_open']) ?>,
+                qd_notice: <?= json_encode(!empty($conf['qd_notice_open'])) ?>,
                 xdsmopen: <?= (int)$conf['xdsmopen'] ?>,
                 loadTime: 0, // 查课加载时间
                 user_use_money: 0,
                 useMoneyAnim: false, // 扣费动画
+                querying: false, // 查课中
+                submitting: false, // 提交中
+                fenleiSeq: 0, // 分类请求序号，丢弃快速切换时的旧响应
             }
         },
         computed: {
-            // 当前商品
+            // 当前商品；返回副本，不在 computed 里改 class1 的数据
             nowGlass(){
-                console.log(1,this)
-                const _this = this;
-                console.log(2,_this)
-                let nowGlass = _this.class1.find(i=>i.cid == _this.cid);
-                if(nowGlass){
-                    nowGlass.nocheck = Number(nowGlass.nocheck);
-                    return nowGlass;
-                }else{
-                    return {}
-                }
+                const nowGlass = this.class1.find(i => i.cid == this.cid);
+                return nowGlass ? Object.assign({}, nowGlass, { nocheck: Number(nowGlass.nocheck) }) : {};
             },
             active_rs_key() {
-                const _this = this;
-                let active_rs_key_Data = [];
-                for (let i in _this.row) {
-                    active_rs_key_Data.push(Number(i));
-                }
-                return active_rs_key_Data
-            },
-            AI_IR_C_class() {
-                const _this = this;
-                let classs = JSON.parse(JSON.stringify(_this.class1));
-                let className = classs.find(item => item.cid === _this.cid).name;
-
-                // 匹配是否有各类括号
-                if (/[【\[{〖\(\（][^】\]\}〗\)\）]+[】\]\}〗\)\）]/.test(className)) {
-                    // 如果前面没有
-                    if (!className.match(/[【\[{〖\(\（][^】\]\}〗\)\）]+[】\]\}〗\)\）](.*)/)[1]) {
-                        className = className.match(/(.*)[【\[{〖\(\（][^】\]\}〗\)\）]+[】\]\}〗\)\）]/)[1];
-                    } else {
-                        className = className.match(/[【\[{〖\(\（][^】\]\}〗\)\）]+[】\]\}〗\)\）](.*)/)[1]
-                        if (/[【\[{〖\(\（][^】\]\}〗\)\）]+[】\]\}〗\)\）]/.test(className)) {
-                            // 匹配后面的各类括号
-                            className = className.match(/(.*)[【\[{〖\(\（][^】\]\}〗\)\）]+[】\]\}〗\)\）]/)[1];
-                        }
-                    }
-                }
-
-                let similarity_className = classs.filter(i => {
-                    if (/[【\[{〖\(\（][^】\]\}〗\)\）]+[】\]\}〗\)\）]/.test(i.name)) {
-                        i.name = i.name.match(/[【\[{〖\(\（][^】\]\}〗\)\）]+[】\]\}〗\)\）](.*)/)[1]
-                    }
-
-                    if (i.order && stringSimilarity.compareTwoStrings(className, i.name) > 0.4) {
-                        i.similarity = stringSimilarity.compareTwoStrings(className, i.name);
-                        return i
-                    }
-                })
-
-                // 排序
-                similarity_className.sort((a, b) => {
-                    if (b.similarity === a.similarity) {
-                        return b.order - a.order;
-                    }
-                    return b.similarity - a.similarity;
-                });
-
-                similarity_className = similarity_className.slice(0, 5);
-                return similarity_className;
+                return this.row.map((_, i) => i);
             },
         },
         methods: {
@@ -477,7 +426,6 @@ $_SESSION['addsalt'] = $addsalt;
                         .replace(/；/g, ';')
                         .replace(/！/g, '!')
                         .replace(/？/g, '?')
-                        .replace(/！/g, ';')
                         .replace(/（/g, '(')
                         .replace(/）/g, ')')
                         .replace(/。/g, '.')
@@ -490,17 +438,22 @@ $_SESSION['addsalt'] = $addsalt;
                         .replace(/^\s+/, '')
                 }
                 if (t === 'blur') {
-                    _this.userinfo = _this.userinfo
-                        .replace(/^\s+/, '')
-                        .replace(/\s+$/, '')
-                        .split('\n')
-                        .map(line => line.trim())
-                        .join('\n')
-                    let userinfo = _this.userinfo.replace(/\r\n/g, "[br]").replace(/\n/g, "[br]").replace(/\r/g, "[br]");
-                    userinfo = userinfo.split('[br]').filter(item => item !== '');
-                    userinfo = [...new Set(userinfo)];
-                    _this.userinfo = userinfo.join('\n');
+                    // 去首尾空白、空行和重复行
+                    _this.userinfo = [...new Set(_this.splitLines(_this.userinfo))].join('\n');
                 }
+            },
+            splitLines(text) {
+                return String(text || '').split(/\r\n|\n|\r/).map(line => line.trim()).filter(line => line !== '');
+            },
+            isBadCourse(res) {
+                return !res || BAD_COURSE_RE.test(res.name) || BAD_COURSE_RE.test(res.id) || BAD_COURSE_RE.test(res.msg);
+            },
+            // 清空查课结果和已选课程；换商品、换分类、重新查课、提交成功后都要清，避免把上一个商品的课程提交到当前商品
+            resetResult() {
+                this.row = [];
+                this.check_row = [];
+                this.nochake = 0;
+                this.loadTime = 0;
             },
             money_get() {
                 const _this = this;
@@ -512,250 +465,184 @@ $_SESSION['addsalt'] = $addsalt;
                     } else {
                         layer.msg('余额获取失败！')
                     }
+                }).catch(() => {
+                    layer.msg('余额获取失败！')
                 })
             },
-            qingli_row() {
-                vm.check_row = [];
-            },
             qd_notice_open() {
-                const _this = this;
-                if (!_this.qd_notice) {
+                if (!this.qd_notice) {
                     return;
                 }
                 layui.use(function() {
+                    const title = '渠道推荐';
+                    let timeNum = 20;
+                    let timer = null;
                     layer.open({
                         type: 1,
-                        title: '渠道推荐',
+                        title: title,
                         area: ['320px'], // 宽高
                         content: $('#qd_notice_ID'),
-                        time: 20 * 1000,
+                        time: timeNum * 1000,
                         success: function(layero, index) {
-                            var timeNum = _this.time / 1000;
-                            var title = _this.title;
-                            setText = function(start) {
-                                layer.title(title + '&nbsp;&nbsp;&nbsp;&nbsp;<span class="layui-font-12"><font class="layui-font-red">' + (start ? timeNum : --timeNum) + '</font> 秒后自动关闭</span>', index);
+                            // 原来读的是 Vue 实例上不存在的 time/title，标题显示成「undefinedNaN 秒后自动关闭」
+                            const setText = function() {
+                                layer.title(title + '&nbsp;&nbsp;&nbsp;&nbsp;<span class="layui-font-12"><font class="layui-font-red">' + timeNum + '</font> 秒后自动关闭</span>', index);
                             };
-                            setText(!0);
-                            _this.timer = setInterval(setText, 1000);
-                            if (timeNum <= 0) clearInterval(_this.timer);
+                            setText();
+                            timer = setInterval(function() {
+                                if (timeNum > 1) {
+                                    timeNum--;
+                                    setText();
+                                }
+                            }, 1000);
+                        },
+                        end: function() {
+                            // 关闭后停掉倒计时，原来定时器一直跑
+                            clearInterval(timer);
                         },
                     });
                 })
             },
-            get: async function(salt) {
+            get: async function() {
                 const _this = this;
-                vm.qingli_row();
-                _this.nochake = 0;
-                if (_this.cid == '' || _this.userinfo == '') {
+                if (_this.querying) {
+                    return false;
+                }
+                const lines = _this.splitLines(_this.userinfo);
+                if (_this.cid == '' || !lines.length) {
                     layer.msg("所有项目不能为空");
                     return false;
                 }
                 
-                // 拆分账号数据为数组
-                let userinfo = _this.userinfo.replace(/\r\n/g, "[br]").replace(/\n/g, "[br]").replace(/\r/g, "[br]");
-                userinfo = userinfo.split('[br]').filter(item => item !== '');
-                
-                // 重置查课结果和选定课程
-                _this.row = [];
-                _this.check_row = [];
-                
-                var loadIndex = layer.msg('查课中，第1条...', {
-                    icon: 16,
-                    shade: 0.01,
-                    time: 0,
-                    tipsMore: true
-                });
-                _this.loadTime = 0;
-                
-                const startTime = new Date().getTime();
-                for (let i = 0; i < userinfo.length; i++) {
-                    var info = userinfo[i];
-                    if (info === '') {
-                        continue;
-                    }
-                    var hash = getENC(<?php echo json_encode($addsalt); ?>);
-
-                    try {
-                        // 获取课程
-                        let response = await axios.post("/apiadmin.php?act=get", {
-                            cid: _this.cid,
-                            userinfo: info,
-                            hash
+                _this.resetResult();
+                _this.querying = true;
+                const cid = _this.cid;
+                const startTime = Date.now();
+                let okNum = 0;
+                let loadIndex;
+                try {
+                    for (let i = 0; i < lines.length; i++) {
+                        const info = lines[i];
+                        layer.close(loadIndex);
+                        loadIndex = layer.msg('查课中，第' + (i + 1) + '/' + lines.length + '条...', {
+                            icon: 16,
+                            shade: 0.01,
+                            time: 0,
                         });
-
-
-                        let data = response.data; // 或根据实际情况调整访问响应数据的方式
                         
-                        let msg = data.msg?data.msg:"未返回msg";
+                        let data;
+                        try {
+                            const hash = getENC(<?php echo json_encode($addsalt); ?>);
+                            const response = await axios.post("/apiadmin.php?act=get", {
+                                cid: cid,
+                                userinfo: info,
+                                hash
+                            });
+                            data = response.data && typeof response.data === 'object' ? response.data : { code: -1, msg: '返回数据异常' };
+                        } catch (error) {
+                            data = { code: -1, msg: '网络异常：' + (error && error.message ? error.message : error) };
+                        }
+                        
+                        // 查课途中换了商品，后面的结果作废
+                        if (cid !== _this.cid) {
+                            return false;
+                        }
+                        
                         if (data.code == 1) {
-                            // 查课成功后才允许提交
-                            _this.nochake = 1;
-                            layer.msg(msg);
-                            
-
-                            // 再次解析.解析数据不存在的时候
+                            okNum++;
                             if (!data.data || !data.data.length) {
                                 data.data = [{
-                                    name: '异常,请重试1'
+                                    name: '异常,请重试'
                                 }]
                             }
-                            _this.row.push(data);
-                            console.log(_this.row)
-
-                            setTimeout(() => {
-                                layui.form.render();
-                            }, 20)
-
-                            loadIndex = layer.msg('查课中，第' + (i + 2) + '条...', {
-                                icon: 16,
-                                shade: 0.01,
-                                time: 0,
-                                tipsMore: true
-                            });
-
-                            // 最后一个
-                            if (i === userinfo.length - 1) {
-                                layer.close(loadIndex);
-                                
-                                setTimeout(() => {
-                                    layui.form.on('checkbox(demo-checkbox-filter)', function(data) {
-                                        var elem = data.elem; // 获得 checkbox 原始 DOM 对象
-                                        var checked = elem.checked; // 获得 checkbox 选中状态
-                                        var value = elem.value; // 获得 checkbox 值
-                                        var othis = data.othis; // 获得 checkbox 元素被替换后的 jQuery 对象
-                                        let dataset_data = JSON.parse(elem.dataset.data);
-                                        
-                                        _this.checkResources(dataset_data.z,dataset_data.rs.userinfo, dataset_data.rs.userName, dataset_data.rs.data, dataset_data.res.name, dataset_data.res.id, dataset_data.res.state);
-
-                                    });
-
-                                    if ($(document).width() < 750) {
-                                        $(document).scrollTop($('#resultBox').offset().top - 100);
-                                    }
-
-                                    // 监听全选
-                                    layui.form.on('checkbox(selectAll)', function(data) {
-                                            // console.log(88,data)
-                                        let userKey = data.elem.dataset.key
-                                        let child = $(`.checkboxC${userKey}`)
-                                        child.each(function(index, item) {
-                                            item.checked = data.elem.checked;
-                                        });
-                                        layui.form.render('checkbox');
-                                        
-                                            console.log("userKey",userKey)
-                                        if (data.elem.checked) {
-                                            console.log(2)
-                                            vm.check_row = vm.check_row.filter(i=>i.z.split('-')[0] != userKey);
-                                            userinfo = _this.row[userKey].userinfo
-                                            userName = _this.row[userKey].userName
-                                            console.log(99,userKey,_this.row[userKey])
-                                            rs = _this.row[userKey].data ? _this.row[userKey].data : _this.row[userKey].children
-                                            for (a = 0; a < rs.length; a++) {
-                                                aa = rs[a]
-                                                data = {
-                                                    userinfo,
-                                                    userName,
-                                                    data: aa,
-                                                    z: `${userKey}-${a}`
-                                                }
-                                                vm.check_row.push(data);
-                                            }
-                                        } else {
-                                            console.log(1)
-                                            vm.check_row = vm.check_row.filter(i=>i.z.split('-')[0] != userKey);
-                                        }
-                                    })
-
-                                }, 10)
-
-                                const endTime = new Date().getTime();
-                                _this.loadTime = (endTime - startTime) / 1000;
-                                layer.msg('查询成功');
-                            }
-
-                        }else{
-                            _this.$message.error(msg);
-                            layer.close(loadIndex)
+                            data.ok = true;
+                            data.msg = data.msg || '查询成功';
+                        } else {
+                            // 失败的账号也列出来，原来只弹一下就没了，最后一个账号失败时连勾选都绑不上
+                            data = {
+                                ok: false,
+                                msg: data.msg || '查询失败',
+                                userinfo: data.userinfo || info,
+                                userName: data.userName || '',
+                                data: [],
+                            };
                         }
-                    } catch (error) {
-                        layer.close(loadIndex);
-                        layer.msg('异常：'+error)
+                        data.userinfo = data.userinfo || info;
+                        _this.row.push(data);
+                        // 边查边出结果，已返回的账号可以先勾选
+                        _this.$nextTick(() => {
+                            layui.form.render('checkbox');
+                        });
                     }
+                } finally {
+                    layer.close(loadIndex);
+                    _this.querying = false;
                 }
                 
+                // 有一个成功就允许提交
+                _this.nochake = okNum > 0 ? 1 : 0;
+                _this.loadTime = (Date.now() - startTime) / 1000;
+                _this.$nextTick(() => {
+                    if ($(document).width() < 750) {
+                        $(document).scrollTop($('#resultBox').offset().top - 100);
+                    }
+                });
+                const failNum = lines.length - okNum;
+                layer.msg(failNum ? '查询完成：成功 ' + okNum + ' 条，失败 ' + failNum + ' 条' : '查询成功', {
+                    icon: okNum ? 1 : 2
+                });
             },
             add() {
                 const _this = this;
-                if(!_this.userinfo.length){
-                    layer.msg("请先填写账号信息");
-                    return
-                }
-                
-                // if(!_this.check_row.length){
-                //     layer.msg("请先选择课程1");
-                //     return
-                // }
-                
-                console.log('_this.check_row', _this.check_row);
-                if (_this.cid == '') {
-                    // 如果没查课和需要课程
-                    if (_this.nochake != 1) {
-                        layer.msg("请先查课1");
-                        return false;
-                    }
-                }
-                // 如果没查课和需要课程
-                if (_this.nochake != 1 && !_this.nowGlass.nocheck) {
-                    layer.msg("请先查课2");
+                if (_this.submitting || _this.querying) {
                     return false;
                 }
-                if (_this.check_row.length < 1) {
-
-                    // 如果没查课和需要课程
-                    if (_this.nochake != 1 && !_this.nowGlass.nocheck) {
-                        layer.msg("请先选择课程2");
-                        return false;
-                    }
+                if (!_this.cid) {
+                    layer.msg("请先选择平台");
+                    return false;
+                }
+                const lines = _this.splitLines(_this.userinfo);
+                if (!lines.length) {
+                    layer.msg("请先填写账号信息");
+                    return false;
                 }
                 
-                // 如果不需要课程
+                let data;
                 if (_this.nowGlass.nocheck) {
-                    if (_this.userinfo) {
-                        _this.check_row = [];
-                        let userinfo = _this.userinfo.replace(/\r\n/g, "[br]").replace(/\n/g, "[br]").replace(/\r/g, "[br]");
-                        userinfo = userinfo.split('[br]').filter(item => item !== '');
-                        for(let i in userinfo){
-                            let userinfo_split = userinfo[i].split(' ');
-                            _this.check_row.push({
-                                userinfo: userinfo_split.length>=4?userinfo_split.slice(0,3).join(' '):(userinfo_split.length==3?userinfo_split.slice(0,2).join(' '):userinfo[i]),
-                                data: {
-                                    name: userinfo_split.length>=4?userinfo_split[3]:(userinfo_split[2]== undefined?'':userinfo_split[2])
-                                },
-                            });
+                    // 无查下单：学校 账号 密码 课程 / 账号 密码 课程；课程名里可以有空格
+                    data = lines.map(line => {
+                        const parts = line.split(/\s+/);
+                        if (parts.length >= 4) {
+                            return { userinfo: parts.slice(0, 3).join(' '), data: { name: parts.slice(3).join(' ') } };
                         }
-                    } else {
-                        layer.msg("请先完善账号信息");
-                        return
+                        if (parts.length === 3) {
+                            return { userinfo: parts.slice(0, 2).join(' '), data: { name: parts[2] } };
+                        }
+                        return { userinfo: line, data: { name: '' } };
+                    });
+                } else {
+                    if (_this.nochake != 1) {
+                        layer.msg("请先查课");
+                        return false;
                     }
+                    // 原来没选课程也能提交
+                    if (!_this.check_row.length) {
+                        layer.msg("请先选择课程");
+                        return false;
+                    }
+                    data = _this.check_row;
                 }
-                console.log('_this.check_row2', _this.check_row);
 
-                let loadIndex = layui.layer.msg('提交中，请耐心等待', {
+                _this.submitting = true;
+                let loadIndex = layer.msg('提交中，请耐心等待', {
                     icon: 16,
                     shade: 0.01,
-                    time: 100000000,
-                    offset() {
-                        var viewportWidth = $(window).width();
-                        var viewportHeight = $(window).height();
-                        var offsetX = Math.floor(viewportWidth / 2) + 'px';
-                        var offsetY = Math.floor(viewportHeight / 2) + 'px';
-                        return [offsetY, offsetX];
-                    }
+                    time: 0,
+                    offset: centerOffset
                 });
                 axios.post("/apiadmin.php?act=add", {
                     cid: _this.cid,
-                    data: _this.check_row,
+                    data: data,
                     shu: _this.shu,
                     bei: _this.bei,
                     userinfo: _this.userinfo,
@@ -763,139 +650,66 @@ $_SESSION['addsalt'] = $addsalt;
                 }, {
                     emulateJSON: true
                 }).then(function(r) {
-                    // 先关掉“提交中”的加载层，避免后面处理出错时一直转圈
                     layer.close(loadIndex);
                     if (r.data.code == 1) {
-                        vm.qingli_row();
-                        _this.row = [];
-                        _this.check_row = [];
-                        /*_this.$message({type: 'success', showClose: true,message: r.data.msg});*/
-                        _this.loadTime = 0;
-                        layer.msg('提交成功', {
+                        _this.resetResult();
+                        // 余额不足时只提交了一部分，后端的提示要显示出来
+                        layer.msg(r.data.msg || '提交成功', {
                             icon: 1,
                             time: 2000,
-                            offset() {
-                                var viewportWidth = $(window).width();
-                                var viewportHeight = $(window).height();
-                                var offsetX = Math.floor(viewportWidth / 2) + 'px';
-                                var offsetY = Math.floor(viewportHeight / 2) + 'px';
-                                return [offsetY, offsetX];
-                            }
-                        }, function() {
-                            // setTimeout('window.location.reload()', 1000);
+                            offset: centerOffset
                         });
                         _this.user_money = r.data.money;
 
-                        _this.user_use_money = r.data.money2;
-                        setTimeout(()=>{
-                            _this.user_use_money = 0;
-                            _this.useMoneyAnim = false;
-                        },3000)
+                        _this.user_use_money = Number(r.data.money2) || 0;
                         _this.useMoneyAnim = false;
                         setTimeout(() => {
                             _this.useMoneyAnim = true;
                         }, 0)
-
-                        _this.nochake = 0;
+                        setTimeout(()=>{
+                            _this.user_use_money = 0;
+                            _this.useMoneyAnim = false;
+                        },3000)
                     } else {
-
                         layer.msg(r.data.msg, {
-                            offset() {
-                                var viewportWidth = $(window).width();
-                                var viewportHeight = $(window).height();
-                                var offsetX = Math.floor(viewportWidth / 2) + 'px';
-                                var offsetY = Math.floor(viewportHeight / 2) + 'px';
-                                return [offsetY, offsetX];
-                            }
+                            offset: centerOffset
                         });
                     }
-                    layer.close(loadIndex)
                 }).catch(function() {
                     layer.close(loadIndex);
                     layer.msg('网络异常，请到订单列表确认是否已提交');
+                }).finally(function() {
+                    _this.submitting = false;
                 });
             },
-            check888: function(userinfo, userName, rs, name) {
-                var btns = document.getElementById("btns");
-                var zk = document.getElementById("s1");
-                var x = zk.getElementsByTagName("input");
-                if (btns.checked == true) {
-                    for (var i = 0; i < x.length; ++i) {
-                        const data = {
-                            userinfo,
-                            userName,
-                            data: rs[i]
-                        };
-                        x[i].checked = true;
-                        vm.check_row.push(data);
-                    }
-                } else {
-                    for (var i = 0; i < x.length; ++i) {
-                        x[i].checked = false;
-                    }
-                    vm.check_row = []
+            // 勾选/取消一门课程；z = 账号下标-课程下标
+            toggleCourse(top, now, checked) {
+                const z = top + '-' + now;
+                this.check_row = this.check_row.filter(i => i.z !== z);
+                if (!checked) {
+                    return;
+                }
+                const rs = this.row[top];
+                const course = rs && rs.data ? rs.data[now] : null;
+                if (course && !this.isBadCourse(course)) {
+                    this.check_row.push({
+                        userinfo: rs.userinfo,
+                        userName: rs.userName,
+                        data: course,
+                        z: z
+                    });
                 }
             },
-            selectAll: function(accountKey) {
-                const _this = this;
-                console.log(777,_this.row[accountKey])
-
-                if (_this.cid == '') {
-                    layer.msg("请先查课");
-                    return false;
-                }
-                _this.checked = !_this.checked;
-                if (_this.check_row.length < 1) {
-                    userinfo = _this.row[accountKey].userinfo
-                    userName = _this.row[accountKey].userName
-                    rs = _this.row[accountKey].data ? _this.row[accountKey].data : _this.row[accountKey].children
-                    for (a = 0; a < rs.length; a++) {
-                        aa = rs[a]
-                        const data = {
-                            userinfo,
-                            userName,
-                            data: aa
-                        }
-                        vm.check_row.push(data);
-                    }
-                } else {
-                    vm.check_row = []
-                }
-                console.log(99, vm.check_row);
+            // 账号下的课程全选中时勾上该账号的全选框
+            syncSelectAllBox(top) {
+                const boxes = $('.checkboxC' + top).toArray().filter(el => !el.disabled);
+                $('input[lay-filter="selectAll"][data-key="' + top + '"]').prop('checked', boxes.length > 0 && boxes.every(el => el.checked));
+                layui.form.render('checkbox');
             },
-            checkResources: function(z,userinfo, userName, rs, name, id, state) {
-                const _this = this;
-                console.log(z)
-                for (i = 0; i < rs.length; i++) {
-                    if (rs[i].name == name && rs[i].id == id && rs[i].state == state) {
-                        aa = rs[i]
-                    }
-                }
-                const data = {
-                    userinfo,
-                    userName,
-                    data: aa,
-                    z: `${z.top}-${z.now}`
-                }
-                if (_this.check_row.length < 1) {
-                    vm.check_row.push(data);
-                } else {
-                    var a = 0;
-                    for (i = 0; i < vm.check_row.length; i++) {
-                        if (vm.check_row[i].z == data.z) {
-                            var a = 1;
-                            vm.check_row = vm.check_row.filter(i=>i.z != data.z);
-                        }
-                    }
-                    if (a == 0) {
-                        vm.check_row.push(data);
-                    }
-                }
-            },
-            fenlei: function(id) {
+            fenlei: function() {
                 const _this = this;
                 setTimeout(()=>{
-                    console.log(99,_this.fid)
+                    const seq = ++_this.fenleiSeq;
                     var load = layer.load(0);
                     axios.post("/apiadmin.php?act=getclassfl", {
                         id: _this.fid
@@ -903,13 +717,27 @@ $_SESSION['addsalt'] = $addsalt;
                         emulateJSON: true
                     }).then(function(r) {
                         layer.close(load);
+                        if (seq !== _this.fenleiSeq) {
+                            return;
+                        }
                         if (r.data.code == 1) {
-                            _this.class1 = r.data.data;
+                            _this.class1 = r.data.data || [];
+                            // 已选平台不在新分类里就清掉，避免拿旧平台查课/提交
+                            if (!_this.class1.some(i => i.cid == _this.cid)) {
+                                _this.cid = '';
+                                _this.content = '';
+                                _this.resetResult();
+                            }
                         } else {
                             layer.msg(r.data.msg, {
                                 icon: 2
                             });
                         }
+                    }).catch(function() {
+                        layer.close(load);
+                        layer.msg('网络异常，请重试', {
+                            icon: 2
+                        });
                     });
                 },0)
 
@@ -918,102 +746,39 @@ $_SESSION['addsalt'] = $addsalt;
                 const _this = this;
                 var load = layer.load(0);
                 axios.post("/apiadmin.php?act=getclass").then(function(r) {
-                    if (vm.qd_notice) {
-                        _this.qd_notice_open()
-                    }
                     layer.close(load);
+                    _this.qd_notice_open();
                     if (r.data.code == 1) {
-                        _this.class1 = r.data.data;
+                        _this.class1 = r.data.data || [];
                     } else {
                         layer.msg(r.data.msg, {
                             icon: 2
                         });
                     }
+                }).catch(function() {
+                    layer.close(load);
+                    layer.msg('网络异常，请刷新重试', {
+                        icon: 2
+                    });
                 });
 
             },
-            getnock: function(cid) {
+            // 选平台：换了商品，之前的查课结果作废
+            tips: function() {
                 const _this = this;
-                axios.post("/apiadmin.php?act=getnock").then(function(r) {
-                    if (r.data.code == 1) {
-                        _this.nock = r.data;
-                        for (i = 0; _this.nock.length > i; i++) {
-                            if (cid == _this.nock[i].cid) {
-                                _this.nochake = 1;
-                                break;
-                            } else {
-                                _this.nochake = 0;
-                            }
-                        }
-                    } else {
-                        layer.msg(r.data.msg, {
-                            icon: 2
-                        });
-                    }
-                });
-
-            },
-            tips: function(message) {
-                const _this = this;
-                _this.noInfo = false;
-                _this.has_getnoun = false;
-                for (var i = 0; _this.class1.length > i; i++) {
-                    if (_this.class1[i].cid == message) {
-                        _this.show = true;
-                        _this.content = _this.class1[i].content;
-                        if (!_this.class1[i].getnoun) {
-                            _this.noInfo = true;
-                        }
-                        if (_this.nowGlass.getnoun) {
-                            _this.has_getnoun = true;
-                        }
-                        _this.$notify.closeAll();
-                        if (_this.xdsmopen) {
-                            _this.$notify({
-                                title: '说明',
-                                // 商品说明可能来自上游，按文本显示
-                                message: _this.class1[i].content ? _this.class1[i].content : '暂无',
-                                position: 'bottom-left'
-                            });
-                        }
-
-                        return false;
-                        if (_this.class1[i].miaoshua == 1) {
-                            _this.activems = true;
-                        } else {
-                            _this.activems = false;
-                        }
-                        return false;
-
-                    }
-
+                _this.resetResult();
+                const nowGlass = _this.nowGlass;
+                _this.content = nowGlass.content || '';
+                _this.$notify.closeAll();
+                if (_this.xdsmopen && nowGlass.cid) {
+                    _this.$notify({
+                        title: '说明',
+                        // 商品说明可能来自上游，按文本显示
+                        message: nowGlass.content ? nowGlass.content : '暂无',
+                        position: 'bottom-left'
+                    });
                 }
-
             },
-            /*tips: function (message) {
-                const _this = this;
-                for(var i=0;_this.class1.length>i;i++){
-                    if(_this.class1[i].cid==message){
-                          _this.$notify({
-                              title: _this.class1[i].name+'说明：',
-                              dangerouslyUseHTMLString: true,
-                              duration: 6000,
-                              // showClose: false,
-                              message:'<span style="font-size:14px;">'+_this.class1[i].content+'</font>',
-                          });
-                          if(_this.class1[i].miaoshua==1){
-                       _this.activems=true;
-                 }else{
-                     _this.activems=false;
-                 }
-                      return false;
-                    }
-                }
-              },*/
-            tips2() {
-                layer.tips('开启秒刷将额外收0.05的费用', '#miaoshua');
-
-            }
         },
         mounted() {
             const _this = this;
@@ -1024,39 +789,27 @@ $_SESSION['addsalt'] = $addsalt;
                 $('#app').show();
                 _this.getclass();
                 _this.money_get();
-
-                // 智能推荐
-                layer.open({
-                    type: 1,
-                    shade: false,
-                    title: '<i class="layui-icon layui-icon-senior layui-anim layui-anim-rotate layui-anim-loop"></i> AI_IR 智能推荐',
-                    maxmin: true,
-                    id: "layer_AI_IR",
-                    skin: "layer_AI_IR",
-                    content: $('#AI_IR_DEMO'),
-                    offset: 'rt',
-                    maxHeight: 670,
-                    closeBtn: 0,
-                    success(){
-                      $('.layer_AI_IR .layui-layer-max').hide()  
-                    },
-                    end() {
-                    },
-                    min(){
-                        setTimeout(()=>{
-                            $('.layer_AI_IR .layui-layer-maxmin').show()
-                        },0)
-                    },
-                    restore(layero, index, that){
-                        setTimeout(()=>{
-                            $('.layer_AI_IR .layui-layer-max').hide()  
-                            $(".layer_AI_IR").height("auto")
-                            $("#layer_AI_IR").height("auto")
-                        },0)
-                    }
-                });
-
             })
+            
+            // 勾选事件只绑一次；原来每次查课、且只在最后一个账号查课成功时才绑定
+            layui.form.on('checkbox(demo-checkbox-filter)', function(data) {
+                const top = data.elem.dataset.top;
+                _this.toggleCourse(top, data.elem.dataset.now, data.elem.checked);
+                _this.syncSelectAllBox(top);
+            });
+            // 账号全选：跳过报错的课程
+            layui.form.on('checkbox(selectAll)', function(data) {
+                const top = data.elem.dataset.key;
+                const checked = data.elem.checked;
+                $('.checkboxC' + top).each(function(index, el) {
+                    if (el.disabled) {
+                        return;
+                    }
+                    el.checked = checked;
+                    _this.toggleCourse(top, el.dataset.now, checked);
+                });
+                layui.form.render('checkbox');
+            });
             
             // 商品分类获取
             _this.fenleiList = <?php

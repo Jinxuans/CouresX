@@ -593,21 +593,30 @@ $_SESSION['addsalt'] = $addsalt;
 				    return
 				}
 				layui.use(function() {
+					const title = '公告';
+					let timeNum = 20;
+					let timer = null;
 					layer.open({
 						type: 1,
-						title: '公告',
+						title: title,
 						area: ['320px'], // 宽高
 						content: $('#qd_notice_ID'),
-						time: 20 * 1000,
+						time: timeNum * 1000,
 						success: function(layero, index) {
-							var timeNum = _this.time / 1000;
-							var title = _this.title;
-							setText = function(start) {
-								layer.title(title + '&nbsp;&nbsp;&nbsp;&nbsp;<span class="layui-font-12"><font class="layui-font-red">' + (start ? timeNum : --timeNum) + '</font> 秒后自动关闭</span>', index);
+							// 倒计时用本地变量；Vue 实例上没有 time/title，原来显示「undefinedNaN 秒后自动关闭」
+							const setText = function() {
+								layer.title(title + '&nbsp;&nbsp;&nbsp;&nbsp;<span class="layui-font-12"><font class="layui-font-red">' + timeNum + '</font> 秒后自动关闭</span>', index);
 							};
-							setText(!0);
-							_this.timer = setInterval(setText, 1000);
-							if (timeNum <= 0) clearInterval(_this.timer);
+							setText();
+							timer = setInterval(function() {
+								if (timeNum > 1) {
+									timeNum--;
+									setText();
+								}
+							}, 1000);
+						},
+						end: function() {
+							clearInterval(timer);
 						},
 					});
 				})
