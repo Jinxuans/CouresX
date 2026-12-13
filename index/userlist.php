@@ -156,14 +156,18 @@ if ($islogin != 1) {
                                 <template #default="scope">
                                     <div class="layui-form" lay-filter="useridForm_filter">
                                         <select :disabled="!admin || scope.row.uid == 1" lay-append-to="body" lay-filter="change_uuid_select" :data-uid="scope.row.uid" lay-search="">
-                                            <option disabled :selected="row_userid.findIndex(i=>i.uid == scope.row.uuid) == -1 && scope.row.uuid != 1">
-                                                【{{scope.row.uuid}}】未知
-                                            </option>
-                                            <option value="1" :selected="scope.row.uuid == 1">【1】管理员</option>
-                                            <template v-for="(item,index) in row_userid" :key="index">
-                                                <option :value="item.uid" :selected="item.uid == scope.row.uuid">
-                                                    【{{item.uid}}】{{item.name}}
+                                            <option v-if="scope.row.uid == 1" value="" selected>无</option>
+                                            <template v-else>
+                                                <!-- 上级不在候选里（已删除或列表未加载）时才显示，且不可选 -->
+                                                <option v-if="!uuidOptions.some(i => i.uid == scope.row.uuid)" value="" disabled selected>
+                                                    【{{scope.row.uuid}}】未知
                                                 </option>
+                                                <!-- 不能把自己设为上级 -->
+                                                <template v-for="item in uuidOptions" :key="item.uid">
+                                                    <option v-if="item.uid != scope.row.uid" :value="item.uid" :selected="item.uid == scope.row.uuid">
+                                                        【{{item.uid}}】{{item.label}}
+                                                    </option>
+                                                </template>
                                             </template>
                                         </select>
                                     </div>
@@ -473,6 +477,25 @@ if ($islogin != 1) {
                 y: 0,
             }
         },
+        computed: {
+            // 上级候选：按 uid 去重，管理员(uid 1)固定排第一并标注；原来写死的「管理员」和列表里的 uid 1 会重复出现
+            uuidOptions() {
+                const seen = new Set();
+                const list = [];
+                (this.row_userid || []).forEach(i => {
+                    const uid = String(i.uid);
+                    if (seen.has(uid)) {
+                        return;
+                    }
+                    seen.add(uid);
+                    list.push({ uid, label: uid === '1' ? `${i.name || ''}（管理员）` : (i.name || '') });
+                });
+                if (!seen.has('1')) {
+                    list.push({ uid: '1', label: '管理员' });
+                }
+                return list.sort((a, b) => (a.uid === '1' ? -1 : b.uid === '1' ? 1 : Number(a.uid) - Number(b.uid)));
+            },
+        },
         mounted() {
             const _this = this;
             layui.use(function() {
@@ -545,6 +568,10 @@ if ($islogin != 1) {
                     layer.close(load);
                     if (r.data.code == 1) {
                         _this.get(_this.row.current_page);
+                        // 改了昵称，上级下拉里的名字也要跟着更新
+                        if ('name' in rows) {
+                            _this.get_user2id();
+                        }
                         layer.msg(r.data.msg, {
                             icon: 1
                         });
@@ -639,10 +666,11 @@ if ($islogin != 1) {
                 const _this = this;
                 axios.post("/apiadmin.php?act=user2id").then(r=>{
                     if (r.data.code == 1){
-                        _this.row_userid = r.data.data;
-                        console.log("_this.row_userid",_this.row_userid)
-                    }else{
-                        
+                        _this.row_userid = r.data.data || [];
+                        // 候选列表可能晚于代理列表返回，等 Vue 更新完 option 后重新渲染 layui 下拉，否则会一直显示「未知」
+                        _this.$nextTick(() => {
+                            layui.form.render('select');
+                        });
                     }
                 })
             },
