@@ -4,6 +4,37 @@ include_once('confing/common.php');
 include_once('ayconfig.php');
 date_default_timezone_set('Asia/Shanghai');
 
+// 货源是否原生 /api/v1/open 接口（看货源里配的接口路径）
+function huoyuan_is_native($hy)
+{
+    $paths = (string)(isset($hy['ckjk']) ? $hy['ckjk'] : '') . ' ' . (string)(isset($hy['xdjk']) ? $hy['xdjk'] : '');
+    return strpos($paths, '/api/v1/open') !== false;
+}
+
+// 查货源余额：原生货源直接走 /api/v1/open/balance，老货源走 29 兼容 api.php?act=getmoney
+// 返回 ['ok' => bool, 'money' => float, 'msg' => string]
+function huoyuan_money($hy, $cookie, $header, $data)
+{
+    $base = isset($hy['url']) ? $hy['url'] : '';
+    if (huoyuan_is_native($hy)) {
+        $json = json_decode(get_url(jk_url($base, 'api/v1/open/balance'), $data, $cookie, $header, 5), true);
+        if (is_array($json) && isset($json['code']) && $json['code'] == 0 && isset($json['data']['money']) && is_numeric($json['data']['money'])) {
+            return ['ok' => true, 'money' => (float)$json['data']['money'], 'msg' => ''];
+        }
+        $msg = is_array($json) ? (string)(isset($json['message']) ? $json['message'] : '') : '';
+        return ['ok' => false, 'money' => 0.0, 'msg' => $msg];
+    }
+
+    $json = json_decode(get_url(jk_url($base, 'api.php?act=getmoney'), $data, $cookie, $header, 5), true);
+    if (is_array($json) && ((isset($json['code']) && $json['code'] == 1) || preg_match("/成功/", (string)(isset($json['msg']) ? $json['msg'] : '')))) {
+        return ['ok' => true, 'money' => isset($json['money']) && is_numeric($json['money']) ? (float)$json['money'] : 0.0, 'msg' => ''];
+    }
+    $msg = is_array($json) ? (string)(isset($json['msg']) && $json['msg'] !== '' ? $json['msg'] : (isset($json['message']) ? $json['message'] : '')) : '';
+    return ['ok' => false, 'money' => 0.0, 'msg' => $msg];
+}
+
+
+
 if (empty($conf) || empty($userrow)) {
     http_response_code(403);
     header("Content-Type: text/plain; charset=utf-8");
@@ -875,7 +906,6 @@ switch ($act) {
         if (true) {
             if ($conf["smtp_open_huo"] == 1 && $conf["smtp_open"] == 1) {
                 $now_huoyuan = $DB->get_row("select * from taixue_wangke_huoyuan where hid='{$rs['queryplat']}' limit 1 ");
-                $token = $now_huoyuan["token"];
                 $cookie = $now_huoyuan['cookie'];
 
                 $data = [
@@ -883,23 +913,13 @@ switch ($act) {
                     "key" => $now_huoyuan["pass"],
                     "token" => $now_huoyuan["token"],
                 ];
-                $header = [
-                    'Content-type:application/x-www-form-urlencoded',
-                    "token: " . $token,
-                    "cookie:" . $cookie,
-                    "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/101.0.4951.54 Safari/537.36 Edg/101.0.1210.39 toc"
-                ];
-                $ace_rl = $now_huoyuan["url"];
-                $ace_url = $ace_rl . 'api.php?act=getmoney';
-
-                $result2 = get_url($ace_url, $data, $cookie, $header, 5);
-
-                $result2 = json_decode($result2, true);
-                if ($result2["code"] == 1 || preg_match("/成功/", $result2["msg"])) {
-                    if ($now_huoyuan["smtp_money"] >= $result2["money"]) {
+                $header = jk_headers($now_huoyuan);
+                $moneyInfo = huoyuan_money($now_huoyuan, $cookie, $header, $data);
+                if ($moneyInfo['ok']) {
+                    if ((float)$now_huoyuan["smtp_money"] >= $moneyInfo['money']) {
                         $email_c = '
                             【' . $now_huoyuan['hid'] . '】' . $now_huoyuan['name'] . ' → 余额不足<br />
-                            当前货源余额：' . $result2["money"] . '<hr />' . $date . '
+                            当前货源余额：' . $moneyInfo['money'] . '<hr />' . $date . '
                         ';
                         $admin_info = $DB->get_row("select qq from taixue_wangke_user where uid=1 limit 1");
                         emailGo($userrow['uid'], $conf["smtp_user"], "🧨 货源余额不足", $email_c, $admin_info['qq'] . '@qq.com', "余额提醒邮件");
@@ -2061,23 +2081,13 @@ switch ($act) {
             "key" => $now_huoyuan["pass"],
             "token" => $now_huoyuan["token"],
         ];
-        $header = [
-            'Content-type:application/x-www-form-urlencoded',
-            "token: " . $token,
-            "cookie:" . $cookie,
-            "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/101.0.4951.54 Safari/537.36 Edg/101.0.1210.39 toc"
-        ];
-        $ace_rl = $now_huoyuan["url"];
-        $ace_url = $ace_rl . 'api.php?act=getmoney';
-
-        $result = get_url($ace_url, $data, $cookie, $header, 5);
-
-        $result = json_decode($result, true);
-        if (is_array($result) && (($result["code"] ?? null) == 1 || preg_match("/成功/", (string)($result["msg"] ?? '')))) {
-            exit(json_encode(["code" => 1, "money" => sprintf("%.4f", isset($result["money"]) ? $result["money"] : 0)]));
-        } else {
-            jsonReturn(-1, "获取余额失败");
+        $header = jk_headers($now_huoyuan);
+        // 原生货源直接查 /api/v1/open/balance，老货源才走 29 兼容 api.php?act=getmoney
+        $moneyInfo = huoyuan_money($now_huoyuan, $cookie, $header, $data);
+        if (!$moneyInfo['ok']) {
+            jsonReturn(-1, $moneyInfo['msg'] !== '' ? $moneyInfo['msg'] : "获取余额失败");
         }
+        exit(json_encode(["code" => 1, "money" => sprintf("%.4f", $moneyInfo['money'])]));
 
 
         break;
@@ -2311,7 +2321,7 @@ switch ($act) {
             ];
 
             $ace_rl = $a["url"];
-            $ace_url = $ace_rl . $changePass_jk;
+            $ace_url = jk_url($ace_rl, $changePass_jk);
 
             preg_match_all('/\$(\w+)(?:\[(\d+)\])?/', $ace_url, $matches, PREG_SET_ORDER);
             // 对每个匹配的变量进行替换
@@ -2343,11 +2353,17 @@ switch ($act) {
             }
 
             if ($result["code"] == '1') {
+                // 既有口径：code 1 成功
             } else if ($result["code"] == 200) {
-                $result["msg"] = empty($result["msg"]) ? $result["message"] : $result["msg"];
+                $result["msg"] = empty($result["msg"]) ? (isset($result["message"]) ? $result["message"] : '') : $result["msg"];
+                $result["code"] = 1;
+            } else if ($result["code"] == '0' && isset($result["data"]) && is_array($result["data"])) {
+                // 原生接口：code 0 且带 data 才是成功（ 29兼容的 code 0 是“uid/key 为空”的失败，不能当成功）
+                $result["msg"] = empty($result["msg"]) ? (isset($result["message"]) ? $result["message"] : '') : $result["msg"];
+                $result["msg"] = empty($result["msg"]) ? "修改成功" : $result["msg"];
                 $result["code"] = 1;
             } else {
-                $result["msg"] = empty($result["msg"]) ? $result["message"] : $result["msg"];
+                $result["msg"] = empty($result["msg"]) ? (isset($result["message"]) ? $result["message"] : '') : $result["msg"];
                 $result["msg"] = empty($result["msg"]) ? "上游未返回" : $result["msg"];
                 $returnData["code"] = $result["code"];
                 $returnData["msg"] = $result["msg"];

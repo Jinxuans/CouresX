@@ -19,6 +19,44 @@ function duijie_post($key)
     return trim(strip_tags(daddslashes($_POST[$key])));
 }
 
+// 按点号路径取上游字段（如 data.data）；只写一层时等同于 $src[$path]，与旧行为一致
+function duijie_pick($src, $path)
+{
+    if (!is_array($src)) {
+        return null;
+    }
+    $path = trim((string) $path);
+    if ($path === '') {
+        return null;
+    }
+    $cur = $src;
+    foreach (explode('.', $path) as $seg) {
+        $seg = trim($seg);
+        if ($seg === '' || !is_array($cur) || !array_key_exists($seg, $cur)) {
+            return null;
+        }
+        $cur = $cur[$seg];
+    }
+    return $cur;
+}
+
+// 上游提示文案：兼容 msg / message 两种写法
+function duijie_msg($result)
+{
+    if (!is_array($result)) {
+        return '';
+    }
+    foreach (['msg', 'message'] as $key) {
+        if (isset($result[$key]) && is_scalar($result[$key])) {
+            $text = trim((string) $result[$key]);
+            if ($text !== '') {
+                return $text;
+            }
+        }
+    }
+    return '';
+}
+
 function is_admin()
 {
     global $userrow;
@@ -56,6 +94,8 @@ switch ($act) {
                 "status2" => $value["status"],
                 "uid" => $value["uid"],
                 "token" => $value["token"],
+                // 商品对接表单根据它决定默认的接口路径/数据字段（原生与 29兼容不一样）
+                "ckjk" => isset($value["ckjk"]) ? $value["ckjk"] : '',
             ];
         }
         exit(json_encode(["code"=>1,"data"=>$data,"count"=>(float)$count]));
@@ -89,7 +129,7 @@ switch ($act) {
         ];
         
         $ace_rl = $huoyuanResult["url"];// 接口url
-        $ace_url = $ace_rl . $path;
+        $ace_url = jk_url($ace_rl, $path);
         
         $data = [
             "uid"=> $huoyuanResult["user"],
@@ -102,17 +142,19 @@ switch ($act) {
         $apiClassGetResult = json_decode($apiClassGetResult, true);// 结果
         
         if(!is_array($apiClassGetResult) || !isset($apiClassGetResult["code"]) || $apiClassGetResult["code"] != $yesCode){
-            jsonReturn(-1,empty($apiClassGetResult["msg"])?"异常":$apiClassGetResult["msg"]);
+            jsonReturn(-1,duijie_msg($apiClassGetResult) !== '' ? duijie_msg($apiClassGetResult) : "异常");
         }
         
-        if(!isset($apiClassGetResult[$dataT]) || !is_array($apiClassGetResult[$dataT])){
+        // 数据字段支持点号路径（原生接口的商品列表在 data.data）
+        $classRows = duijie_pick($apiClassGetResult, $dataT);
+        if(!is_array($classRows)){
             jsonReturn(-1,"接口异常");
         }
-        if(!count($apiClassGetResult[$dataT])){
+        if(!count($classRows)){
             jsonReturn(-1,'该接口无商品可对接！');
         }
         
-        $data = $apiClassGetResult[$dataT];
+        $data = $classRows;
         
         
         foreach ($data as $key => $value) {
@@ -140,7 +182,7 @@ switch ($act) {
             
         }
         
-        exit(json_encode(["code"=>1,"data"=> $data,"count"=>count($apiClassGetResult[$dataT])]));
+        exit(json_encode(["code"=>1,"data"=> $data,"count"=>count($data)]));
         break;
     case 'fenleiGet':
         $fenleiDataReturn = $DB->query("select * from taixue_wangke_fenlei order by id ");

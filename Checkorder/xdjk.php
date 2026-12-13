@@ -34,6 +34,9 @@ function addWk($oid)
   if ($xdjk) {
     $xdcs = $a["xdcs"];
     $data = [];
+    // 模板参数里可以写 handle / options：先给空值，避免 eval 时报未定义变量
+    $handle = '';
+    $options = '';
     try {
       eval ("\$data = [$xdcs];");
     } catch (Throwable $e) {
@@ -44,26 +47,56 @@ function addWk($oid)
       $data = [];
     }
 
-    if(empty($data["school"])){
+    // 模板没写 school 时按自动识别填；模板明确写了空值（如原生接口要求省略该字段）则保持省略
+    if (!array_key_exists('school', $data) || $data['school'] === null) {
         $data["school"] = "自动识别";
     }
     if (empty($data['kcid'])) {
       $data['kcid'] = $kcid;
     }
-    if (empty($data['miaoshua'])) {
+    // miaoshua 是 29 体系的老字段：模板自己写了才补默认值，模板没写时只有秒刷订单才发
+    if (empty($data['miaoshua']) && (!empty($miaoshua) || strpos((string) $xdcs, 'miaoshua') !== false)) {
       $data['miaoshua'] = $miaoshua;
+    }
+
+    // 参数用到 $handle（上游需要课程句柄才能下单）时，重新查课取这门课的 handle；
+    // 只有模板写了 $handle 才会多查一次，其他货源不受影响。取不到就省略该字段，不要自行拼造。
+    if (strpos((string) $xdcs, '$handle') !== false) {
+      $handle = '';
+      $cls = $DB->get_row("select * from taixue_wangke_class where cid='" . (int) $b['cid'] . "' limit 1");
+      if (!empty($cls)) {
+        // 学校为自动识别时只传账号密码（和查课一致，由上游自行识别）
+        $userinfo2 = (trim((string) $school) === '' || trim((string) $school) === '自动识别') ? [$user, $pass] : [$school, $user, $pass];
+        $query = getWk($cls, $userinfo2);
+        if (is_array($query) && isset($query['code']) && $query['code'] == 1 && isset($query['data']) && is_array($query['data'])) {
+          foreach ($query['data'] as $item) {
+            if (!is_array($item) || !isset($item['id'])) {
+              continue;
+            }
+            if ((string) $item['id'] === (string) $kcid) {
+              $handle = jk_text(isset($item['handle']) ? $item['handle'] : '');
+              break;
+            }
+          }
+        }
+      }
+      if ($handle !== '') {
+        $data['handle'] = $handle;
+      }
+    }
+
+    // 取不到的 handle / options / school 不要发空值：上游会当成传了非法参数
+    foreach (['handle', 'options', 'school'] as $optKey) {
+      if (isset($data[$optKey]) && (!is_scalar($data[$optKey]) || trim((string) $data[$optKey]) === '')) {
+        unset($data[$optKey]);
+      }
     }
 
     $token = $a["token"];
     $cookie = $a['cookie'];
-    $header = array(
-      'Content-type:application/x-www-form-urlencoded',
-      "token: " . $token,
-      "cookie:" . $cookie,
-      "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/101.0.4951.54 Safari/537.36 Edg/101.0.1210.39 toc"
-    );
+    $header = jk_headers($a);
     $ace_rl = $a["url"];
-    $ace_url = jk_fill_url($ace_rl . $xdjk, get_defined_vars());
+    $ace_url = jk_fill_url(jk_url($ace_rl, $xdjk), get_defined_vars());
 
     $POSTYPE = $a["xd_post"];
     $result = get_url($ace_url, $POSTYPE=='1'?$data:false,$cookie,$header,120);
@@ -83,13 +116,31 @@ function addWk($oid)
     ];
 
     if( isset($result["code"]) && $result["code"] == $a["xd_okcode"] ){
-        $data["msg"] = isset($result["msg"]) ? jk_text($result["msg"]) : "对接下单成功";
+        // 受理数量为 0 不当作下单成功（跳过/未受理同样会返回成功 code）
+        $successCount = jk_pick($result, 'success_count');
+        if ($successCount === null) {
+            $successCount = jk_pick($result, 'data.success_count');
+        }
+        if (is_scalar($successCount) && (int) $successCount < 1) {
+            return ["code" => -1, "msg" => jk_msg($result) !== '' ? jk_msg($result) : "上游未受理任何课程"];
+        }
+        $data["msg"] = jk_msg($result) !== '' ? jk_msg($result) : "对接下单成功";
+        // 订单号键支持点号路径；返回数组（如原生接口的 data.oids）时取第一个
         $yidkey = $a["xd_yidkey"];
-        $data["id"] = isset($result[$yidkey]) ? jk_text($result[$yidkey]) : "";
+        $yidVal = jk_pick($result, $yidkey);
+        if (is_array($yidVal)) {
+            foreach ($yidVal as $one) {
+                if (is_scalar($one)) {
+                    $yidVal = $one;
+                    break;
+                }
+            }
+        }
+        $data["id"] = jk_text($yidVal);
         $data["yid"] = $data["id"];
     }else{
         $data["code"] = -1;
-        $data["msg"] = empty($result["msg"])?"对接下单失败":jk_text($result["msg"]);
+        $data["msg"] = jk_msg($result) !== '' ? jk_msg($result) : "对接下单失败";
         // 保留上游的 code（如 -69 重复下单），调用方有按它分流的
         if (isset($result["code"]) && is_scalar($result["code"])) {
             $data["up_code"] = $result["code"];

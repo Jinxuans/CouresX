@@ -247,7 +247,7 @@ if ($userrow['uid'] != 1) {
                                 <div class="layui-input-group" style="margin: 10px 0;width: 100%;">
                                     <label class="layui-form-label">数据键</label>
                                     <div class="layui-input-block">
-                                        <input type="text" name="ck_datakey" v-model="storeInfo.ck_datakey" :value="storeInfo.ck_datakey" class="layui-input" placeholder="例：data" lay-affix="clear" @input="inputReplace('storeInfo.ck_datakey')">
+                                        <input type="text" name="ck_datakey" v-model="storeInfo.ck_datakey" :value="storeInfo.ck_datakey" class="layui-input" placeholder="例：data 或 data.data" lay-affix="clear" @input="inputReplace('storeInfo.ck_datakey')">
                                     </div>
                                 </div>
                                 <div class="layui-input-group" style="margin: 10px 0;width: 100%;">
@@ -299,9 +299,9 @@ if ($userrow['uid'] != 1) {
                                     <label class="layui-form-label">YID键</label>
                                     <div class="layui-input-block">
                                         <div>
-                                            <input type="text" name="xd_yidkey" v-model="storeInfo.xd_yidkey" :value="storeInfo.xd_yidkey" class="layui-input" placeholder="例：id" lay-affix="clear" @input="inputReplace('storeInfo.xd_yidkey')">
+                                            <input type="text" name="xd_yidkey" v-model="storeInfo.xd_yidkey" :value="storeInfo.xd_yidkey" class="layui-input" placeholder="例：id 或 data.oids" lay-affix="clear" @input="inputReplace('storeInfo.xd_yidkey')">
                                             <div class="layui-font-12">
-                                                注：即对接下单后上游在接口中返回的上游订单ID键
+                                                注：即对接下单后上游在接口中返回的上游订单ID键；支持 data.oids 这种点号路径，值是个数组时取第一个
                                             </div>
                                         </div>
                                     </div>
@@ -342,7 +342,7 @@ if ($userrow['uid'] != 1) {
                                 <div class="layui-input-group" style="margin: 10px 0;width: 100%;">
                                     <label class="layui-form-label">数据键</label>
                                     <div class="layui-input-block">
-                                        <input type="text" name="jd_datakey" v-model="storeInfo.jd_datakey" :value="storeInfo.jd_datakey" class="layui-input" placeholder="例：data" lay-affix="clear" @input="inputReplace('storeInfo.jd_datakey')">
+                                        <input type="text" name="jd_datakey" v-model="storeInfo.jd_datakey" :value="storeInfo.jd_datakey" class="layui-input" placeholder="例：data 或 data.list" lay-affix="clear" @input="inputReplace('storeInfo.jd_datakey')">
                                     </div>
                                 </div>
                                 <div class="layui-input-group" style="margin: 10px 0;width: 100%;">
@@ -678,21 +678,51 @@ if ($userrow['uid'] != 1) {
                         smtp_money: 15,
                     },
                     other: [{
-                        name: '本地chaoxing',
-                        tips: '本地chaoxing查课服务',
+                        name: '太学（原生）',
+                        tips: '原生 /api/v1/open 接口，含补单/改密',
                         tuijian: 1,
                         data: {
-                            name: '本地chaoxing',
-                            url: "http://127.0.0.1:8765",
+                            name: '太学（原生）',
+                            url: "https://taixuex.cc/",
                             post: 1,
-                            ckjk: "/query",
-                            xdjk: "",
-                            jdjk: "",
-                            bsjk: "",
-                            ckcs: `"token" => $a["token"],\r\n"school" => $school,\r\n"user" => $user,\r\n"pass" => $pass,\r\n"platform" => $noun`,
-                            xdcs: ``,
-                            jdcs: ``,
-                            bscs: ``
+                            // 原生接口：鉴权用 uid/key 表单字段（也支持 X-API-UID / X-API-Key 请求头），不接受 JSON 请求体
+                            ckjk: "/api/v1/open/query",
+                            xdjk: "/api/v1/open/order",
+                            jdjk: "/api/v1/open/orderlist",
+                            // 补单：让上游重新处理该订单（oid 就是本地下单时存下的上游单号 yid）
+                            bsjk: "/api/v1/open/resubmit",
+                            // 学校为“自动识别”时传空，由上游自行识别
+                            ckcs: `"uid" => $a["user"],\r\n"key" => $a["pass"],\r\n"cid" => $noun,\r\n"school" => ($school == "自动识别" ? "" : $school),\r\n"user" => $user,\r\n"pass" => $pass`,
+                            // handle 由下单前重新查课取得，取不到会自动省略该字段
+                            xdcs: `"uid" => $a["user"],\r\n"key" => $a["pass"],\r\n"cid" => $noun,\r\n"school" => ($school == "自动识别" ? "" : $school),\r\n"user" => $user,\r\n"pass" => $pass,\r\n"kcname" => $kcname,\r\n"kcid" => $kcid,\r\n"handle" => $handle`,
+                            jdcs: `"uid" => $a["user"],\r\n"key" => $a["pass"],\r\n"user" => $user,\r\n"limit" => 100`,
+                            bscs: `"uid" => $a["user"],\r\n"key" => $a["pass"],\r\n"oid" => $yid`,
+                            ck_post: 1,
+                            xd_post: 1,
+                            jd_post: 1,
+                            bs_post: 1,
+                            // 原生接口成功为 code 0
+                            ck_okcode: 0,
+                            xd_okcode: 0,
+                            jd_okcode: 0,
+                            bs_okcode: 0,
+                            ck_datakey: 'data.data',
+                            ck_kcnamekey: 'name',
+                            ck_kcidkey: 'id',
+                            xd_yidkey: 'data.oids',
+                            jd_datakey: 'data.list',
+                            jd_datakey_kcname: 'kcname',
+                            jd_datakey_status: 'status',
+                            jd_datakey_process: 'progress',
+                            jd_datakey_remarks: 'remarks',
+                            jd_datakey_kcks: 'courseStartTime',
+                            jd_datakey_kcjs: 'courseEndTime',
+                            jd_datakey_ksks: 'examStartTime',
+                            jd_datakey_ksjs: 'examEndTime',
+                            // 改密：订单需在商品里开启“改密”功能才会用到
+                            changePass_jk: "/api/v1/open/changepass",
+                            changePass_cs: `"uid" => $a["user"],\r\n"key" => $a["pass"],\r\n"oid" => $yid,\r\n"newpwd" => $setpass`,
+                            changePass_type: 1,
                         }
                     },{
                         name: '同款TOC',
@@ -1000,7 +1030,9 @@ if ($userrow['uid'] != 1) {
                                     var value = elem.value; // 获得 radio 值
                                     switch (elem.value) {
                                         case "1":
-                                            $("#ID_templateStatu0").prop('checked', false)
+                                            // 回到“默认”时清掉模板卡片上的选中状态
+                                            _this.ID_templateStatu_num = '';
+                                            $('#ID_templateStatu input[name="radio1"]').prop('checked', false);
                                             Object.keys(_this.storeInfo2.default).map(i => {
                                                 _this.storeInfo[i] = _this.storeInfo2.default[i];
                                             })

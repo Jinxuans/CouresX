@@ -46,15 +46,10 @@ function budanWk($oid)
         }
         $token = $a["token"];
         $cookie = $a['cookie'];
-        $header = [
-            'Content-type:application/x-www-form-urlencoded',
-            "token: " . $token,
-            "cookie:" . $cookie,
-            "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/101.0.4951.54 Safari/537.36 Edg/101.0.1210.39 toc"
-        ];
+        $header = jk_headers($a);
 
         $ace_rl = $a["url"];
-        $ace_url = jk_fill_url($ace_rl . $bsjk, get_defined_vars());
+        $ace_url = jk_fill_url(jk_url($ace_rl, $bsjk), get_defined_vars());
 
         $POSTYPE = $a["bs_post"];
 
@@ -75,10 +70,10 @@ function budanWk($oid)
         ];
 
         if( isset($result["code"]) && $result["code"] == $a["bs_okcode"] ){
-            $data["msg"] = empty($result["msg"])?"补刷成功":jk_text($result["msg"]);
+            $data["msg"] = jk_msg($result) !== '' ? jk_msg($result) : "补刷成功";
         }else{
             $data["code"] = -1;
-            $data["msg"] = empty($result["msg"])?"补刷失败":jk_text($result["msg"]);
+            $data["msg"] = jk_msg($result) !== '' ? jk_msg($result) : "补刷失败";
         }
 
         return $data;

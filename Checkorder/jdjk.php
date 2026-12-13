@@ -44,14 +44,9 @@ function processCx($oid)
     }
     $token = $a["token"];
     $cookie = $a['cookie'];
-    $header = [
-      'Content-type:application/x-www-form-urlencoded',
-      "token: " . $token,
-      "cookie:" . $cookie,
-      "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/101.0.4951.54 Safari/537.36 Edg/101.0.1210.39 toc"
-    ];
+    $header = jk_headers($a);
     $ace_rl = $a["url"];
-    $ace_url = jk_fill_url($ace_rl . $jdjk, get_defined_vars());
+    $ace_url = jk_fill_url(jk_url($ace_rl, $jdjk), get_defined_vars());
 
     $POSTYPE = $a["jd_post"];
     $result = get_url($ace_url, $POSTYPE==1?$data:false,$cookie,$header,120);
@@ -64,7 +59,11 @@ function processCx($oid)
     $list = [];
     if( isset($result["code"]) && $result["code"] == $a["jd_okcode"] ){
         $datakey = $a["jd_datakey"];
-        $rows = (isset($result[$datakey]) && is_array($result[$datakey])) ? $result[$datakey] : [];
+        // 数据键支持点号路径（原生接口是 data.list，旧模板写 data 仍然有效）
+        $rows = jk_pick($result, $datakey);
+        if (!is_array($rows)) {
+            $rows = [];
+        }
         foreach ($rows as $key => $row){
             if (!is_array($row)) {
                 continue;
@@ -85,7 +84,7 @@ function processCx($oid)
             $list[] = $item;
         }
     }else{
-        return ["code" => -1, "msg" => empty($result["msg"]) ? "同步失败" : jk_text($result["msg"])];
+        return ["code" => -1, "msg" => jk_msg($result) !== '' ? jk_msg($result) : "同步失败"];
     }
 
     return $list;

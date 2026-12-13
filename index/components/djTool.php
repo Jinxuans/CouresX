@@ -413,6 +413,21 @@ if ($islogin != 1 || $userrow['uid'] != "1") {
                     
                 });
             },
+            // 按货源类型套用商品列表默认值：原生 /api/v1/open 与 29兼容 的路径、成功码、数据字段完全不同
+            applyHuoyuanDefault(hid){
+                const _this = this;
+                const hy = (_this.huoyuanData.data || []).find(i => String(i.hid) === String(hid));
+                const ckjk = hy && hy.ckjk ? String(hy.ckjk) : '';
+                if(ckjk.indexOf('/api/v1/open/') === 0){
+                    _this.huoyuanConfig_form.path = '/api/v1/open/classlist';
+                    _this.huoyuanConfig_form.dataT = 'data.data';
+                    _this.huoyuanConfig_form.yesCode = '0';
+                }else{
+                    _this.huoyuanConfig_form.path = _this.huoyuanConfig_form_defalut.path;
+                    _this.huoyuanConfig_form.dataT = _this.huoyuanConfig_form_defalut.dataT;
+                    _this.huoyuanConfig_form.yesCode = _this.huoyuanConfig_form_defalut.yesCode;
+                }
+            },
             getHuoyuan(){
                 const _this = this;
                 let loadIndex = layer.load(0);
@@ -425,6 +440,8 @@ if ($islogin != 1 || $userrow['uid'] != "1") {
                         
                         _this.huoyuanConfig_form.hid = r.data.data[0].hid;
                         
+                        _this.applyHuoyuanDefault(_this.huoyuanConfig_form.hid);
+                        
                         _this.formRender();
                         
                         _this.getApiClass(_this.huoyuanConfig_form.hid);
@@ -434,6 +451,8 @@ if ($islogin != 1 || $userrow['uid'] != "1") {
                                 _this.huoyuanConfig_form.hid = data.value;
                                 
                                 _this.apiClassData.data = [];
+                                
+                                _this.applyHuoyuanDefault(data.value);
                                 
                                 _this.formRender();
                         

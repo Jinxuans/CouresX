@@ -19,6 +19,83 @@ function jk_disabled($a)
   return is_array($a) && trim((string) (isset($a['status']) ? $a['status'] : '1')) !== '1';
 }
 
+// 组装上游请求头：token / cookie 为空时不发
+// （原生接口只用 uid/key 或 X-API-UID/X-API-Key 鉴权，没有 token/cookie 这两个头）
+function jk_headers($a)
+{
+  $header = array(
+    'Content-type:application/x-www-form-urlencoded',
+    "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/101.0.4951.54 Safari/537.36 Edg/101.0.1210.39 toc"
+  );
+  $token = is_array($a) && isset($a['token']) ? trim((string) $a['token']) : '';
+  if ($token !== '') {
+    $header[] = 'token: ' . $token;
+  }
+  $cookie = is_array($a) && isset($a['cookie']) ? trim((string) $a['cookie']) : '';
+  if ($cookie !== '') {
+    $header[] = 'cookie: ' . $cookie;
+  }
+  return $header;
+}
+
+// 拼接货源地址与接口路径：地址带不带结尾 /、路径带不带开头 / 都能拼对
+function jk_url($base, $path)
+{
+  $base = rtrim(trim((string) $base), '/');
+  $path = ltrim(trim((string) $path), '/');
+  if ($path === '') {
+    return $base;
+  }
+  return $base . '/' . $path;
+}
+
+// 按点号路径取上游字段（如 data.list / data.oids）；取不到返回 null
+// 数据键只支持一层时行为不变（写 data 仍是 $result['data']）
+function jk_pick($src, $path)
+{
+  if (!is_array($src)) {
+    return null;
+  }
+  $path = trim((string) $path);
+  if ($path === '') {
+    return null;
+  }
+  $cur = $src;
+  foreach (explode('.', $path) as $seg) {
+    $seg = trim($seg);
+    if ($seg === '' || !is_array($cur) || !array_key_exists($seg, $cur)) {
+      return null;
+    }
+    $cur = $cur[$seg];
+  }
+  return $cur;
+}
+
+// 上游提示文案：兼容 msg / message 两种写法，取不到返回空串
+function jk_msg($result)
+{
+  if (!is_array($result)) {
+    return '';
+  }
+  foreach (['msg', 'message'] as $key) {
+    $text = jk_text(isset($result[$key]) ? $result[$key] : '');
+    if ($text !== '') {
+      return $text;
+    }
+  }
+  return '';
+}
+
+// 选项/句柄配置异常文案：原生接口放在 data.options_error，29兼容放在外层；正常返回空串
+function jk_options_error($result)
+{
+  $text = jk_text(jk_pick($result, 'options_error'));
+  if ($text === '') {
+    $text = jk_text(jk_pick($result, 'data.options_error'));
+  }
+  return $text;
+}
+
 // 把接口地址里的 $变量 / $变量[下标] 替换成调用处的局部变量（$vars 传 get_defined_vars()）
 function jk_fill_url($ace_url, $vars)
 {
@@ -80,7 +157,7 @@ function getWk($c,$userinfo2)
   $ckjk = $a["ckjk"];
 
   if ($ckjk) {
-    $ace_url = jk_fill_url($a["url"] . $ckjk, get_defined_vars());
+    $ace_url = jk_fill_url(jk_url($a["url"], $ckjk), get_defined_vars());
 
     $ckcs = $a["ckcs"];
     $data = [];
@@ -90,14 +167,16 @@ function getWk($c,$userinfo2)
       // 参数写法有误（ParseError 等）：交给调用方当作失败处理
       return ["code" => -1, "msg" => "查课参数配置有误，请联系管理员", "detail" => $e->getMessage()];
     }
+    if (!is_array($data)) {
+      $data = [];
+    }
+    // 学校为空（自动识别）时省略该字段，避免上游把空字符串当成学校名
+    if (isset($data['school']) && (!is_scalar($data['school']) || trim((string) $data['school']) === '')) {
+      unset($data['school']);
+    }
     $token = $a["token"];
     $cookie = $a['cookie'];
-    $header =  array(
-      'Content-type:application/x-www-form-urlencoded',
-      "token: " . $token,
-      "cookie:" . $cookie,
-      "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/101.0.4951.54 Safari/537.36 Edg/101.0.1210.39 toc"
-    );
+    $header = jk_headers($a);
     $POSTYPE = $a["ck_post"];
 
     $result = get_url($ace_url, $POSTYPE=='1'?$data:false,$cookie,$header);
@@ -118,19 +197,35 @@ function getWk($c,$userinfo2)
 
     $datakey = $a["ck_datakey"];
     if( isset($result["code"]) && $result["code"] == $a["ck_okcode"] ){
-        if (!isset($result[$datakey]) || !is_array($result[$datakey]) || count($result[$datakey]) == 0) {
+        // 选项/句柄配置异常时必须中断，不能当成可选信息忽略
+        $optionsError = jk_options_error($result);
+        if ($optionsError !== '') {
+            return ["code" => -1, "msg" => "上游选项配置异常：{$optionsError}"];
+        }
+        // 数据键支持点号路径（原生接口是 data.data，旧模板写 data 仍然有效）
+        $rows = jk_pick($result, $datakey);
+        $list = [];
+        if (is_array($rows)) {
+            // 只收数组项：数据键指错层时宁可报错，也不要造出一堆空课程
+            foreach ($rows as $row) {
+                if (is_array($row)) {
+                    $list[] = $row;
+                }
+            }
+        }
+        if (count($list) == 0) {
             $data["code"] = -1;
-            $data["msg"] = empty($result["msg"])?"未查到课程":$result["msg"];
+            $data["msg"] = jk_msg($result) !== '' ? jk_msg($result) : "未查到课程";
             return $data;
         }
-        $data["data"] = $result[$datakey];
-        foreach ($result[$datakey] as $key => $row){
+        $data["data"] = $list;
+        foreach ($list as $key => $row){
             $data["data"][$key]["name"] = isset($row[$a["ck_kcnamekey"]]) ? $row[$a["ck_kcnamekey"]] : '';
             $data["data"][$key]["id"] = isset($row[$a["ck_kcidkey"]]) ? $row[$a["ck_kcidkey"]] : '';
         }
     }else{
         $data["code"] = -1;
-        $data["msg"] = empty($result["msg"])?"查询失败":$result["msg"];
+        $data["msg"] = jk_msg($result) !== '' ? jk_msg($result) : "查询失败";
     }
     return $data;
 
