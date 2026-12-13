@@ -11,6 +11,32 @@ function huoyuan_is_native($hy)
     return strpos($paths, '/api/v1/open') !== false;
 }
 
+// 上游提示文案：原生接口把动作结果放在 data.msg，错误放在 msg / message；
+// 返回 "success" 这类空话当作没文案，让调用方用自己的默认提示
+function api_result_msg($result)
+{
+    if (!is_array($result)) {
+        return '';
+    }
+    $cands = [];
+    if (isset($result['data']['msg']) && is_scalar($result['data']['msg'])) {
+        $cands[] = $result['data']['msg'];
+    }
+    if (isset($result['msg']) && is_scalar($result['msg'])) {
+        $cands[] = $result['msg'];
+    }
+    if (isset($result['message']) && is_scalar($result['message'])) {
+        $cands[] = $result['message'];
+    }
+    foreach ($cands as $v) {
+        $text = trim((string)$v);
+        if ($text !== '' && strtolower($text) !== 'success') {
+            return $text;
+        }
+    }
+    return '';
+}
+
 // 查货源余额：原生货源直接走 /api/v1/open/balance，老货源走 29 兼容 api.php?act=getmoney
 // 返回 ['ok' => bool, 'money' => float, 'msg' => string]
 function huoyuan_money($hy, $cookie, $header, $data)
@@ -2364,18 +2390,14 @@ switch ($act) {
             if ($result["code"] == '1') {
                 // 既有口径：code 1 成功
             } else if ($result["code"] == 200) {
-                $result["msg"] = empty($result["msg"]) ? (isset($result["message"]) ? $result["message"] : '') : $result["msg"];
                 $result["code"] = 1;
             } else if ($result["code"] == '0' && isset($result["data"]) && is_array($result["data"])) {
-                // 原生接口：code 0 且带 data 才是成功（ 29兼容的 code 0 是“uid/key 为空”的失败，不能当成功）
-                $result["msg"] = empty($result["msg"]) ? (isset($result["message"]) ? $result["message"] : '') : $result["msg"];
-                $result["msg"] = empty($result["msg"]) ? "修改成功" : $result["msg"];
+                // 原生接口：code 0 且带 data 才是成功（29兼容的 code 0 是“uid/key 为空”的失败，不能当成功）
                 $result["code"] = 1;
             } else {
-                $result["msg"] = empty($result["msg"]) ? (isset($result["message"]) ? $result["message"] : '') : $result["msg"];
-                $result["msg"] = empty($result["msg"]) ? "上游未返回" : $result["msg"];
+                $upMsg = api_result_msg($result);
                 $returnData["code"] = $result["code"];
-                $returnData["msg"] = $result["msg"];
+                $returnData["msg"] = $upMsg !== '' ? $upMsg : "上游未返回";
             }
             // 上游改密成功后同步本地订单的密码，之后的补刷/同步用新密码
             if ($result["code"] == '1') {

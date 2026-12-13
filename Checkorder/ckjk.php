@@ -71,15 +71,20 @@ function jk_pick($src, $path)
   return $cur;
 }
 
-// 上游提示文案：兼容 msg / message 两种写法，取不到返回空串
+// 上游提示文案：原生接口把动作结果放在 data.msg，错误放在 msg / message
+// 顺序：data.msg → msg → message；"success" 这种空话跳过，让调用方用自己的默认提示
 function jk_msg($result)
 {
   if (!is_array($result)) {
     return '';
   }
+  $cands = [jk_pick($result, 'data.msg')];
   foreach (['msg', 'message'] as $key) {
-    $text = jk_text(isset($result[$key]) ? $result[$key] : '');
-    if ($text !== '') {
+    $cands[] = isset($result[$key]) ? $result[$key] : '';
+  }
+  foreach ($cands as $cand) {
+    $text = jk_text($cand);
+    if ($text !== '' && strtolower($text) !== 'success') {
       return $text;
     }
   }
