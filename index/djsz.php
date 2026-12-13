@@ -102,7 +102,7 @@ if ($userrow['uid'] != 1) {
                             <span v-if="scope.row.money == null" class="layui-font-green">
                                 检测中...
                             </span>
-                            <span v-else-if="scope.row.money == -999999" class="layui-font-red">
+                            <span v-else-if="scope.row.money == -999999" class="layui-font-red" :title="scope.row.moneyMsg || '检测失败'">
                                 检测失败
                             </span>
                             <span v-else>
@@ -992,6 +992,7 @@ if ($userrow['uid'] != 1) {
                         _this.row.data[i].money = r.data.money;
                     }else{
                         _this.row.data[i].money = -999999;
+                        _this.row.data[i].moneyMsg = (r.data && r.data.msg) ? r.data.msg : '检测失败';
                     }
                 })
             },

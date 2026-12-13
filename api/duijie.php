@@ -102,10 +102,11 @@ switch ($act) {
         break;
     case 'apiClassGet':
         $hid = duijie_post('hid');
-        $postType = empty(duijie_post('postType'))?0:1;
+        // 注意：不能用 empty() 判空，"0" 也是合法值（原生接口成功码就是 0）
+        $postType = duijie_post('postType') === '1' ? 1 : 0;
         $path = duijie_post('path');
-        $dataT = empty(duijie_post('dataT'))?"data":duijie_post('dataT');
-        $yesCode = empty(duijie_post('yesCode'))?"1":duijie_post('yesCode');
+        $dataT = duijie_post('dataT') !== '' ? duijie_post('dataT') : "data";
+        $yesCode = duijie_post('yesCode') !== '' ? duijie_post('yesCode') : "1";
         
         if(empty($hid)){
             jsonReturn(-1,'参数不足');

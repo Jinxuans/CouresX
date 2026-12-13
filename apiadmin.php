@@ -17,11 +17,20 @@ function huoyuan_money($hy, $cookie, $header, $data)
 {
     $base = isset($hy['url']) ? $hy['url'] : '';
     if (huoyuan_is_native($hy)) {
-        $json = json_decode(get_url(jk_url($base, 'api/v1/open/balance'), $data, $cookie, $header, 5), true);
+        // 原生 /balance 只接受 GET（POST 一律 404）；凭据按文档走请求头，避免进 URL 日志
+        $nativeHeader = is_array($header) ? $header : [];
+        $nativeHeader[] = 'X-API-UID: ' . trim((string)(isset($hy['user']) ? $hy['user'] : ''));
+        $nativeHeader[] = 'X-API-Key: ' . trim((string)(isset($hy['pass']) ? $hy['pass'] : ''));
+        $body = get_url(jk_url($base, 'api/v1/open/balance'), false, $cookie, $nativeHeader, 5);
+        $json = json_decode($body, true);
         if (is_array($json) && isset($json['code']) && $json['code'] == 0 && isset($json['data']['money']) && is_numeric($json['data']['money'])) {
             return ['ok' => true, 'money' => (float)$json['data']['money'], 'msg' => ''];
         }
-        $msg = is_array($json) ? (string)(isset($json['message']) ? $json['message'] : '') : '';
+        if (!is_array($json)) {
+            // 没拿到 JSON：区分网络失败和服务端拒绝（如只收 GET 却走了 POST 会是 404 页）
+            return ['ok' => false, 'money' => 0.0, 'msg' => '余额接口无有效响应，请检查货源网址与服务器出网'];
+        }
+        $msg = (string)(isset($json['message']) ? $json['message'] : (isset($json['msg']) ? $json['msg'] : ''));
         return ['ok' => false, 'money' => 0.0, 'msg' => $msg];
     }
 
