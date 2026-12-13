@@ -2788,81 +2788,94 @@ switch ($act) {
             jsonReturn(-1, "未知异常");
         }
         break;
-    case 'userjk':
+    case 'userjk':  // 给下级充值
+    case 'userkc1': // 扣下级余额
+        // 不同费率之间按倍率换算：换算金额 = 下级变动金额 × 我的费率 ÷ 下级费率
+        //   代理充值：下级到账 X，扣我 X×我的费率÷下级费率
+        //   代理扣款：扣下级 X，退回我 X×我的费率÷下级费率
+        //   管理员：只改下级余额，不扣也不退管理员自己的余额
+        // 不带 type=1 时只返回预览，前端确认后带 type=1 再执行
+        $isKc = $act == 'userkc1';
+        $actName = $isKc ? '扣款' : '充值';
         $uid = isset($_POST['uid']) ? (int)$_POST['uid'] : 0;
         $money = isset($_POST['money']) ? trim(strip_tags($_POST['money'])) : '';
-        if (!preg_match('/^[0-9]+(\.[0-9]{1,2})?$/', $money)) exit('{"code":-1,"msg":"充值金额不合法"}');
-        $money = (float)$money;
-        //充值扣费计算：扣除费用=充值金额*(我的总费率/代理费率-等级差*2%)
-        if ($money < 10 && $userrow['uid'] != 1) {
-            exit('{"code":-1,"msg":"最低充值10"}');
+        $confirm = isset($_POST['type']) && $_POST['type'] == '1';
+        if (!preg_match('/^[0-9]+(\.[0-9]{1,2})?$/', $money) || (float)$money <= 0) {
+            jsonReturn(-1, "{$actName}金额不合法");
+        }
+        $money = round((float)$money, 2);
+        $isAdmin = $userrow['uid'] == 1;
+        if (!$isKc && $money < 10 && !$isAdmin) {
+            jsonReturn(-1, "最低充值10");
         }
         $row = $DB->get_row("select * from taixue_wangke_user where uid='$uid' limit 1");
         if (!$row) {
-            exit('{"code":-1,"msg":"用户不存在"}');
-        }
-        if ($row['uuid'] != $userrow['uid'] && $userrow['uid'] != 1) {
-            exit('{"code":-1,"msg":"该用户你的不是你的下级,无法充值"}');
+            jsonReturn(-1, "用户不存在");
         }
         if ($userrow['uid'] == $uid) {
-            exit('{"code":-1,"msg":"自己不能给自己充值哦"}');
+            jsonReturn(-1, "自己不能给自己{$actName}哦");
         }
-        if ((float)$row['addprice'] <= 0) {
-            exit('{"code":-1,"msg":"该用户费率异常,无法充值"}');
+        if ($row['uuid'] != $userrow['uid'] && !$isAdmin) {
+            jsonReturn(-1, "该用户不是你的直属下级，无法{$actName}");
+        }
+        $myRate = (float)$userrow['addprice'];
+        $subRate = (float)$row['addprice'];
+        if ($subRate <= 0 || (!$isAdmin && $myRate <= 0)) {
+            jsonReturn(-1, "费率异常，无法{$actName}");
+        }
+        // 管理员不换算；代理按倍率换算，保留 2 位
+        $converted = $isAdmin ? 0 : round($money * $myRate / $subRate, 2);
+        if (!$isAdmin && $converted <= 0) {
+            jsonReturn(-1, "金额太小");
+        }
+        if ($isKc && (float)$row['money'] < $money) {
+            jsonReturn(-1, "下级余额不足，当前余额 {$row['money']}");
+        }
+        $moneyStr = sprintf('%.2F', $money);
+        $convertedStr = sprintf('%.2F', $converted);
+        $rateText = "倍率：{$myRate}（你的费率）÷ {$subRate}（下级费率）";
+
+        if (!$confirm) {
+            $who = htmlspecialchars($row['name'], ENT_QUOTES, 'UTF-8') . "（UID:{$uid}）";
+            if ($isKc) {
+                $msg = "扣除{$who}：{$moneyStr}<br />下级当前余额：{$row['money']}<br />"
+                    . ($isAdmin ? "管理员扣款，不退回余额" : "{$rateText}<br />退回您：{$moneyStr} × {$myRate} ÷ {$subRate} = {$convertedStr}");
+            } else {
+                $msg = "{$who}到账：{$moneyStr}<br />"
+                    . ($isAdmin ? "管理员充值，不扣除您的余额" : "{$rateText}<br />将扣除您：{$moneyStr} × {$myRate} ÷ {$subRate} = {$convertedStr}");
+            }
+            jsonReturn(1, $msg);
         }
 
-        $kochu = round($money * ($userrow['addprice'] / $row['addprice']), 2); //充值	
-
-        if ($kochu == 0) {
-            exit('{"code":-1,"msg":"充值金额太小"}');
-        }
-        // 先原子扣除我的余额（余额不足则不继续），再给下级加款（相对增加，不写回算好的余额）
-        if (!money_deduct($userrow['uid'], $kochu)) {
-            exit('{"code":-1,"msg":"您当前余额不足,无法充值"}');
-        }
-        $moneySql = sprintf('%.2F', $money);
-        $DB->query("update taixue_wangke_user set money=money+{$moneySql},zcz=zcz+{$moneySql} where uid='$uid' "); //下级增加	    
-        wlog($userrow['uid'], "代理充值", daddslashes("成功给账号为[{$row['user']}]的靓仔充值{$money},扣除{$kochu}"), -$kochu);
-        wlog($row['uid'], "上级充值", daddslashes("{$userrow['name']}成功给你充值{$money}"), +$money);
-        exit('{"code":1,"msg":"充值' . $money . '成功,实际扣费' . $kochu . '"}');
-
-        break;
-    case 'userkc1':
-        $uid = isset($_POST['uid']) ? (int)$_POST['uid'] : 0;
-        $money = isset($_POST['money']) ? trim(strip_tags($_POST['money'])) : '';
-        if (!preg_match('/^[0-9]+(\.[0-9]{1,2})?$/', $money)) exit('{"code":-1,"msg":"金额不合法"}');
-        $money = (float)$money;
-        //充值扣费计算：扣除费用=充值金额*(我的总费率/代理费率-等级差*2%)
-
-        $row = $DB->get_row("select * from taixue_wangke_user where uid='$uid' limit 1");
-        if (!$row) {
-            exit('{"code":-1,"msg":"用户不存在"}');
-        }
-        if ($row['uuid'] != $userrow['uid'] && $userrow['uid'] != 1) {
-            exit('{"code":-1,"msg":"该用户你的不是你的下级,无法扣除余额"}');
-        }
-        if ($userrow['uid'] == $uid) {
-            exit('{"code":-1,"msg":"自己不能给自己扣款哦"}');
-        }
-        if ((float)$row['addprice'] <= 0) {
-            exit('{"code":-1,"msg":"该用户费率异常,无法充值"}');
+        if ($isKc) {
+            // 先原子扣下级（余额不足不扣），成功后再退回给上级
+            if (!money_deduct($uid, $money)) {
+                jsonReturn(-1, "下级余额不足，扣款失败");
+            }
+            // 总充值记的是净充值，扣款同步减掉，最低到 0
+            $DB->query("update taixue_wangke_user set zcz=GREATEST(zcz-{$moneyStr},0) where uid='$uid' ");
+            if (!$isAdmin) {
+                $DB->query("update taixue_wangke_user set money=money+{$convertedStr} where uid='{$userrow['uid']}' ");
+                wlog($userrow['uid'], "代理扣款", daddslashes("扣除账号[{$row['user']}]余额{$moneyStr}，按倍率退回{$convertedStr}"), "+{$convertedStr}");
+                wlog($uid, "上级扣款", daddslashes("{$userrow['name']}扣除你的余额{$moneyStr}"), "-{$moneyStr}");
+                jsonReturn(1, "扣款{$moneyStr}成功，退回您{$convertedStr}");
+            }
+            wlog($uid, "管理员扣款", daddslashes("管理员扣除你的余额{$moneyStr}"), "-{$moneyStr}");
+            jsonReturn(1, "扣款{$moneyStr}成功");
         }
 
-        $kochu = round($money * ($userrow['addprice'] / $row['addprice']), 2); //充值	
-
-        if ($kochu == 0) {
-            exit('{"code":-1,"msg":"金额太小"}');
+        // 充值：代理先原子扣自己（余额不足不继续），再给下级加款
+        if (!$isAdmin && !money_deduct($userrow['uid'], $converted)) {
+            jsonReturn(-1, "您当前余额不足，充值需扣除{$convertedStr}");
         }
-        // 先原子扣除我的余额（余额不足则不继续），再给下级加款（相对增加，不写回算好的余额）
-        if (!money_deduct($userrow['uid'], $kochu)) {
-            exit('{"code":-1,"msg":"您当前余额不足,无法充值"}');
+        $DB->query("update taixue_wangke_user set money=money+{$moneyStr},zcz=zcz+{$moneyStr} where uid='$uid' ");
+        if ($isAdmin) {
+            wlog($uid, "管理员充值", daddslashes("管理员给你充值{$moneyStr}"), "+{$moneyStr}");
+            jsonReturn(1, "充值{$moneyStr}成功");
         }
-        $moneySql = sprintf('%.2F', $money);
-        $DB->query("update taixue_wangke_user set money=money+{$moneySql},zcz=zcz+{$moneySql} where uid='$uid' "); //下级增加	    
-        wlog($userrow['uid'], "代理充值", daddslashes("成功给账号为[{$row['user']}]的靓仔充值{$money},扣除{$kochu}"), -$kochu);
-        wlog($row['uid'], "上级充值", daddslashes("{$userrow['name']}成功给你充值{$money}"), +$money);
-        exit('{"code":1,"msg":"充值' . $money . '成功,实际扣费' . $kochu . '"}');
-
+        wlog($userrow['uid'], "代理充值", daddslashes("成功给账号为[{$row['user']}]的靓仔充值{$moneyStr},扣除{$convertedStr}"), "-{$convertedStr}");
+        wlog($uid, "上级充值", daddslashes("{$userrow['name']}成功给你充值{$moneyStr}"), "+{$moneyStr}");
+        jsonReturn(1, "充值{$moneyStr}成功，实际扣费{$convertedStr}");
         break;
     case 'usergj':
         // 先解析再转义：uid 转整数，费率校验成数字

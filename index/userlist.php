@@ -280,11 +280,16 @@ if ($islogin != 1) {
                             <el-table-column prop="endtime" label="最后在线时间"  width="180"></el-table-column>
                             <el-table-column fixed="right" label="主控"  align="center"  width="100">
                                 <template #default="scope">
-                                    <el-dropdown split-button type="primary" size="small" @click.stop="cz(scope.row.uid,scope.row.name)">
+                                    <el-dropdown split-button type="primary" size="small" @click.stop="moneyOp('cz', scope.row)">
                                         充值
 
                                         <template #dropdown>
                                             <el-dropdown-menu>
+                                                <el-dropdown-item>
+                                                    <p style="margin: 0;width: 100%;" @click="moneyOp('kc', scope.row)">
+                                                        扣款(余额:{{scope.row.money}})
+                                                    </p>
+                                                </el-dropdown-item>
                                                 <el-dropdown-item >
                                                     <p style="margin: 0;width: 100%;" @click="ddinfo(scope.row)">
                                                         修改费率(当前:{{scope.row.addprice}})
@@ -836,29 +841,65 @@ if ($islogin != 1) {
                     }
                 });
             },
-            cz: function(uid, name) {
+            // 充值(cz)/扣款(kc)：先让后端按倍率算出预览，确认后带 type=1 执行
+            moneyOp: function(kind, row) {
                 const _this = this;
+                const isKc = kind === 'kc';
+                const actName = isKc ? '扣款' : '充值';
+                const url = '/apiadmin.php?act=' + (isKc ? 'userkc1' : 'userjk');
+                const fail = function(msg) {
+                    layer.msg(msg || '网络异常，请重试', {
+                        icon: 2
+                    });
+                };
                 layer.prompt({
-                    title: '你将为<font color="red">' + _this.escapeHtml(name) + '</font>充值请输入充值金额',
+                    title: '为<font color="red">' + _this.escapeHtml(row.name) + '</font>' + actName + '，请输入金额' + (isKc ? '（当前余额 ' + _this.escapeHtml(row.money) + '）' : ''),
                     formType: 3
                 }, function(money, index) {
+                    money = String(money).trim();
+                    if (!/^[0-9]+(\.[0-9]{1,2})?$/.test(money) || Number(money) <= 0) {
+                        layer.msg('金额不合法，最多两位小数');
+                        return;
+                    }
                     layer.close(index);
-                    var load = layer.load(0);
-                    $.post("/apiadmin.php?act=userjk", {
-                        uid: uid,
+                    let load = layer.load(0);
+                    $.post(url, {
+                        uid: row.uid,
                         money: money
-                    }, function(data) {
+                    }, function(preview) {
                         layer.close(load);
-                        if (data.code == 1) {
-                            vm.get(vm.row.current_page);
-                            layer.alert(data.msg, {
-                                icon: 1
-                            });
-                        } else {
-                            layer.msg(data.msg, {
-                                icon: 2
-                            });
+                        if (preview.code != 1) {
+                            fail(preview.msg);
+                            return;
                         }
+                        layer.confirm(preview.msg, {
+                            title: actName + '确认',
+                            btn: ['确定' + actName, '取消']
+                        }, function(confirmIndex) {
+                            layer.close(confirmIndex);
+                            load = layer.load(0);
+                            $.post(url, {
+                                uid: row.uid,
+                                money: money,
+                                type: 1
+                            }, function(data) {
+                                layer.close(load);
+                                if (data.code == 1) {
+                                    vm.get(vm.row.current_page);
+                                    layer.alert(data.msg, {
+                                        icon: 1
+                                    });
+                                } else {
+                                    fail(data.msg);
+                                }
+                            }, 'json').fail(function() {
+                                layer.close(load);
+                                fail('网络异常，请刷新后确认是否已' + actName);
+                            });
+                        });
+                    }, 'json').fail(function() {
+                        layer.close(load);
+                        fail();
                     });
                 });
             },
