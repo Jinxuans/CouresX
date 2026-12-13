@@ -146,15 +146,19 @@ function getWk($c,$userinfo2)
     return ["code" => -1, "msg" => "查课货源已停用", "disabled" => true];
   }
 
-    if(count($userinfo2) > 2){
-        $school = trim($userinfo2[0]);
-        $user = trim($userinfo2[1]);
-        $pass = trim($userinfo2[2]);
-    }else{
-
+    // 只有「学校 账号 密码」三段都非空时才算填了学校；
+    // 只给「账号 密码」（或调用方把第三段补成空串）时，第一段是账号，学校交上游自动识别
+    $seg0 = trim(isset($userinfo2[0]) ? (string) $userinfo2[0] : '');
+    $seg1 = trim(isset($userinfo2[1]) ? (string) $userinfo2[1] : '');
+    $seg2 = trim(isset($userinfo2[2]) ? (string) $userinfo2[2] : '');
+    if (count($userinfo2) > 2 && $seg0 !== '' && $seg1 !== '' && $seg2 !== '') {
+        $school = $seg0;
+        $user = $seg1;
+        $pass = $seg2;
+    } else {
         $school = "自动识别";
-        $user = trim($userinfo2[0]);
-        $pass = isset($userinfo2[1]) ? trim($userinfo2[1]) : '';
+        $user = $seg0;
+        $pass = $seg1;
     }
     $noun =$c['getnoun'];
     $name =$c['name'];

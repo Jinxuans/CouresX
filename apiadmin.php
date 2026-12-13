@@ -979,15 +979,15 @@ switch ($act) {
         $result0 = ["code" => -1, "msg" => "请输入查询信息"];
         for ($i = 0; $i < count($info); $i++) {
             $str = merge_spaces(trim($info[$i]));
-            $userinfo2 = explode(" ", $str); //分割
-            $userinfo2 = array_pad($userinfo2, 3, '');
+            // 不能 array_pad 到 3 段：会把“账号 密码”误当成“学校 账号 密码”
+            $userinfo2 = $str === '' ? [] : explode(" ", $str);
 
             $result0 = getWk($rs, $userinfo2);
             if (!is_array($result0)) {
                 $result0 = ["code" => -1, "msg" => "查课失败"];
             }
 
-            $userinfo3 = trim($userinfo2[0] . " " . $userinfo2[1] . " " . $userinfo2[2]);
+            $userinfo3 = trim(implode(" ", array_slice($userinfo2, 0, 3)));
             $result0['userinfo'] = $userinfo3;
             wlog($userrow['uid'], "查课", "{$rs['name']}-查课信息：{$userinfo3}", 0);
         }
