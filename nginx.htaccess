@@ -1,0 +1,11 @@
+location ^~ /redis/logs/ {
+    deny all;
+}
+
+location / {
+    try_files $uri $uri/ @rewrite;
+}
+
+location @rewrite {
+    rewrite ^/(.*)$ /$1.php$is_args$args last;
+}

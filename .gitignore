@@ -1,0 +1,34 @@
+# ---- 运行时生成的文件 ----
+# 安装锁（安装完成后由安装器写入）
+install/install.lock
+
+# 后台任务日志、锁与运行文件（保留目录和访问限制）
+redis/logs/*
+!redis/logs/.htaccess
+
+# 易支付回调调试日志
+epay/epay/log.txt
+
+# 其它日志、缓存
+*.log
+*.pid
+*.tmp
+*.bak
+*.swp
+cache/
+tmp/
+
+# ---- 本地环境 ----
+.env
+.env.*
+.idea/
+.vscode/
+*.code-workspace
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- 注意 ----
+# confing/config.php 以空白模板的形式提交到仓库，安装器会把数据库账号写进去。
+# 部署/开发机上请执行一次（防止把真实账号提交上来）：
+#   git update-index --skip-worktree confing/config.php

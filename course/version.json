@@ -1,0 +1,7 @@
+{
+    "version": "1.0.0",
+    "download_url": "https://example.com/downloads/app-v1.0.0.apk",
+    "description": "初始版本发布\n- 完成基础功能开发\n- 优化用户界面\n- 修复已知问题",
+    "release_date": "2024-01-20 15:30:00",
+    "force_update": false
+}
