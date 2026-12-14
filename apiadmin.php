@@ -1877,29 +1877,23 @@ switch ($act) {
         }
 
         $count = $DB->count("select count(*) from taixue_wangke_class where sort='{$now_class['sort']}' ");
-        $min_sort = $DB->get_row("select cid,sort from taixue_wangke_class order by sort  ASC ")["sort"];
-        // 如果排序有重复的
+        $min_sort = $DB->count("select min(sort) from taixue_wangke_class");
+        // 如果排序有重复的：整表按 sort、cid 重新编号为 1..N（一条 UPDATE，不逐行更新；用户变量要求同一连接，两条语句顺序执行）
+        // 编号没变的行赋原值，InnoDB 不会重写这些行和索引，只有真正变动的行产生写入
         if ($count > 1 || $min_sort < 1) {
-            $allClass = $DB->query("select cid from taixue_wangke_class order by sort asc");
-            $allClass_data = [];
-            while ($row = $DB->fetch($allClass)) {
-                $allClass_data[] = $row;
-            }
-            foreach ($allClass_data as $key => $value) {
-                $sort2 = $key + 1;
-                $DB->query("update taixue_wangke_class set sort=$sort2 where cid='{$value['cid']}' ");
-            }
+            $DB->query("SET @sort_r := 0");
+            $DB->query("UPDATE taixue_wangke_class SET sort=IF(sort=(@sort_r := @sort_r + 1), sort, @sort_r) ORDER BY sort ASC, cid ASC");
         }
 
         $now_class = $DB->get_row("select sort,cid from taixue_wangke_class where cid=$cid");
 
         // 开始上下移动
         if ($type ===  'top') {
-            $min_sort = $DB->get_row("select cid,sort from taixue_wangke_class order by sort  ASC ")["sort"];
+            $min_sort = $DB->count("select min(sort) from taixue_wangke_class");
             $min_sort = $min_sort - 1;
             $DB->query("update taixue_wangke_class set sort=$min_sort where cid=$cid");
         } elseif ($type ===  'bottom') {
-            $max_sort = $DB->get_row("select cid,sort from taixue_wangke_class order by sort desc ")["sort"];
+            $max_sort = $DB->count("select max(sort) from taixue_wangke_class");
             $max_sort = $max_sort + 1;
             $DB->query("update taixue_wangke_class set sort=$max_sort where cid=$cid");
         } elseif ($type ===  'up') {
@@ -1981,9 +1975,20 @@ switch ($act) {
             while ($row = $DB->fetch($a)) {
                 $data[] = $row;
             }
+            // 本页货源的订单数：一条 GROUP BY hid（走 hid 索引），不逐个货源 count
+            $hidNums = [];
+            $pageHids = [];
+            foreach ($data as $value) {
+                $pageHids[] = "'" . $DB->escape((string)$value['hid']) . "'";
+            }
+            if ($pageHids) {
+                $hq = $DB->query("select hid, count(*) as c from taixue_wangke_order where hid in (" . implode(',', $pageHids) . ") group by hid");
+                while ($hr = $DB->fetch($hq)) {
+                    $hidNums[(string)$hr['hid']] = (string)$hr['c'];
+                }
+            }
             foreach ($data as $key => $value) {
-                $order_num = $DB->count("select count(hid) from taixue_wangke_order where hid='{$value['hid']}' ");
-                $data[$key]["order_num"] = $order_num;
+                $data[$key]["order_num"] = isset($hidNums[(string)$value['hid']]) ? $hidNums[(string)$value['hid']] : '0';
             }
             $data = array('code' => 1, 'data' => $data, "current_page" => (int)$page, "last_page" => $last_page);
             exit(json_encode($data));
@@ -2476,7 +2481,23 @@ switch ($act) {
 
         $a = $DB->query("select * from taixue_wangke_user {$sql} order by uid desc limit $pageu,$pagesize ");
         $count1 = $DB->count("select count(*) from taixue_wangke_user {$sql}");
+        $pageRows = [];
+        $pageUids = [];
         while ($row = $DB->fetch($a)) {
+            $pageRows[] = $row;
+            if ((string)$row['uid'] !== '1') {
+                $pageUids[] = (int)$row['uid'];
+            }
+        }
+        // 本页代理的订单数：一条 GROUP BY uid（走 uid 索引），不逐个代理 count
+        $uidNums = [];
+        if ($pageUids) {
+            $uq = $DB->query("select uid, count(oid) as c from taixue_wangke_order where uid in (" . implode(',', $pageUids) . ") group by uid");
+            while ($ur = $DB->fetch($uq)) {
+                $uidNums[(string)$ur['uid']] = (string)$ur['c'];
+            }
+        }
+        foreach ($pageRows as $row) {
             $zcz = 0;
             if ($userrow['uid'] == '1') {
             } else {
@@ -2488,7 +2509,7 @@ switch ($act) {
                 $row['key'] = '';
             }
 
-            $dd = $DB->count("select count(oid) from taixue_wangke_order where uid='{$row['uid']}' and uid != 1 ");
+            $dd = isset($uidNums[(string)$row['uid']]) ? $uidNums[(string)$row['uid']] : '0';
             //$zcz=$DB->count("select sum(money) as money from taixue_wangke_log where type='上级充值' and uid='{$row['uid']}' ");
             $row['dd'] = $dd;
             //$row['zcz']=round($zcz,2);
@@ -3363,9 +3384,8 @@ switch ($act) {
         // 密价列表
     case 'mijialist':
         is_admin();
-        $page = isset($_POST['page']) ? max(1, (int)$_POST['page']) : 1;
+        list($page, $pagesize, $pageu) = page_params(isset($_POST['page']) ? $_POST['page'] : 1, isset($_POST['pagesize']) ? $_POST['pagesize'] : 50, 50);
         $uid = (isset($_POST['type']) && !is_array($_POST['type'])) ? trim(strip_tags($_POST['type'])) : '';
-        $pagesize = 5000;
         $sql = '';
         $data = [];
 
@@ -3374,27 +3394,57 @@ switch ($act) {
         }
 
         if ($uid != '') {
-            $sql = "where uid='" . (int)$uid . "'";
+            $sql = "where m.uid='" . (int)$uid . "'";
         }
 
         // 按代理 UID 精确查找
         $uid2 = (isset($_POST['uid']) && !is_array($_POST['uid'])) ? trim(strip_tags($_POST['uid'])) : '';
         if ($uid2 !== '') {
-            $sql = "where uid='" . (int)$uid2 . "' ";
+            $sql = "where m.uid='" . (int)$uid2 . "' ";
         }
 
 
-        $a = $DB->query("select * from taixue_wangke_mijia {$sql}");
-        $count1 = $DB->count("select count(*) from taixue_wangke_mijia {$sql} ");
+        $count1 = $DB->count("select count(*) from taixue_wangke_mijia m {$sql} ");
+        // 分页取密价：未筛选按 mid，按代理筛选时按 cid（与 (uid,cid) 索引顺序一致）。
+        // 先只取本页 mid（走索引，深翻页不回表），再回表 JOIN 商品名称/分类（商品已删除时为 null）
+        $mOrder = $sql === '' ? 'm.mid asc' : 'm.cid asc, m.mid asc';
+        $a = $DB->query("select m.*, c.name as c_name, c.fenlei as c_fenlei from (select m.mid from taixue_wangke_mijia m {$sql} order by {$mOrder} limit $pageu,$pagesize) p join taixue_wangke_mijia m on m.mid=p.mid left join taixue_wangke_class c on c.cid=m.cid order by {$mOrder}");
         while ($row = $DB->fetch($a)) {
-            $r = $DB->get_row("select * from taixue_wangke_class where cid='{$row['cid']}' ");
-            $row['name'] = $r['name'];
-            $row['fenlei'] = $r['fenlei'];
+            $row['name'] = $row['c_name'];
+            $row['fenlei'] = $row['c_fenlei'];
+            unset($row['c_name'], $row['c_fenlei']);
             $data[] = $row;
         }
         $last_page = ceil($count1 / $pagesize); //取最大页数
-        $data = array('code' => 1, 'data' => $data, "current_page" => (int)$page, "last_page" => $last_page, "uid" => $userrow['uid']);
+        $data = array('code' => 1, 'data' => $data, "current_page" => (int)$page, "last_page" => $last_page, "count" => (int)$count1, "pagesize" => $pagesize, "uid" => $userrow['uid']);
         exit(json_encode($data));
+        break;
+        // 密价弹窗的代理下拉：按 UID/账号/名称搜索，最多 50 条（仅管理员）
+    case 'mijia_users':
+        is_admin();
+        $kw = (isset($_POST['keyword']) && !is_array($_POST['keyword'])) ? trim((string)$_POST['keyword']) : '';
+        $limit = isset($_POST['limit']) ? (int)$_POST['limit'] : 50;
+        if ($limit < 1 || $limit > 50) {
+            $limit = 50;
+        }
+        $where = 'uid != 1';
+        $order = 'uid asc';
+        if ($kw !== '') {
+            $like = $DB->escape(addcslashes($kw, '\\%_'));
+            $cond = "user like '%{$like}%' or name like '%{$like}%'";
+            if (preg_match('/^\d{1,10}$/', $kw)) {
+                $cond .= " or uid=" . (int)$kw;
+                // 精确 UID 的排在最前
+                $order = "(uid=" . (int)$kw . ") desc, uid asc";
+            }
+            $where .= " and ({$cond})";
+        }
+        $q = $DB->query("select uid,user,name from taixue_wangke_user where {$where} order by {$order} limit {$limit}");
+        $data = [];
+        while ($row = $DB->fetch($q)) {
+            $data[] = $row;
+        }
+        class_json_exit(['code' => 1, 'data' => $data]);
         break;
         // 添加密价
     case 'mijia':

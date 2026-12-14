@@ -8,6 +8,7 @@ if ($userrow['uid'] != 1) {
 // uid 只接受纯数字，其余当作未指定
 $uid = (isset($_GET['uid']) && preg_match('/^\d+$/', (string)$_GET['uid'])) ? (string)$_GET['uid'] : '';
 ?>
+<script src="assets/js/class-picker.js"></script>
 <style>
     .layui-form-selected dl {
         width: 100%;
@@ -65,17 +66,17 @@ $uid = (isset($_GET['uid']) && preg_match('/^\d+$/', (string)$_GET['uid'])) ? (s
             </div>
 
             <ul class="pagination" v-if="row.last_page>1"><!--by 青卡 Vue分页 -->
-                <li class="disabled"><a @click="get(1)">首页</a></li>
-                <li class="disabled"><a @click="row.current_page>1?get(row.current_page-1):''">&laquo;</a></li>
-                <li @click="get(row.current_page-3)" v-if="row.current_page-3>=1"><a>{{ row.current_page-3 }}</a></li>
-                <li @click="get(row.current_page-2)" v-if="row.current_page-2>=1"><a>{{ row.current_page-2 }}</a></li>
-                <li @click="get(row.current_page-1)" v-if="row.current_page-1>=1"><a>{{ row.current_page-1 }}</a></li>
-                <li :class="{'active':row.current_page==row.current_page}" @click="get(row.current_page)" v-if="row.current_page"><a>{{ row.current_page }}</a></li>
-                <li @click="get(row.current_page+1)" v-if="row.current_page+1<=row.last_page"><a>{{ row.current_page+1 }}</a></li>
-                <li @click="get(row.current_page+2)" v-if="row.current_page+2<=row.last_page"><a>{{ row.current_page+2 }}</a></li>
-                <li @click="get(row.current_page+3)" v-if="row.current_page+3<=row.last_page"><a>{{ row.current_page+3 }}</a></li>
-                <li class="disabled"><a @click="row.last_page>row.current_page?get(row.current_page+1):''">&raquo;</a></li>
-                <li class="disabled"><a @click="get(row.last_page)">尾页</a></li>
+                <li class="disabled"><a @click="goPage(1)">首页</a></li>
+                <li class="disabled"><a @click="row.current_page>1?goPage(row.current_page-1):''">&laquo;</a></li>
+                <li @click="goPage(row.current_page-3)" v-if="row.current_page-3>=1"><a>{{ row.current_page-3 }}</a></li>
+                <li @click="goPage(row.current_page-2)" v-if="row.current_page-2>=1"><a>{{ row.current_page-2 }}</a></li>
+                <li @click="goPage(row.current_page-1)" v-if="row.current_page-1>=1"><a>{{ row.current_page-1 }}</a></li>
+                <li :class="{'active':row.current_page==row.current_page}" @click="goPage(row.current_page)" v-if="row.current_page"><a>{{ row.current_page }}</a></li>
+                <li @click="goPage(row.current_page+1)" v-if="row.current_page+1<=row.last_page"><a>{{ row.current_page+1 }}</a></li>
+                <li @click="goPage(row.current_page+2)" v-if="row.current_page+2<=row.last_page"><a>{{ row.current_page+2 }}</a></li>
+                <li @click="goPage(row.current_page+3)" v-if="row.current_page+3<=row.last_page"><a>{{ row.current_page+3 }}</a></li>
+                <li class="disabled"><a @click="row.last_page>row.current_page?goPage(row.current_page+1):''">&raquo;</a></li>
+                <li class="disabled"><a @click="goPage(row.last_page)">尾页</a></li>
             </ul>
         </div>
 
@@ -89,31 +90,19 @@ $uid = (isset($_GET['uid']) && preg_match('/^\d+$/', (string)$_GET['uid'])) ? (s
                     <div class="layui-input-prefix" style="width: 80px; text-align: right;">
                         代理
                     </div>
-                    <!--<input type="number" step="1" name="uid" v-model="upm.uid" class="layui-input" placeholder="输入代理UID">-->
-                    <select disabled="" lay-append-to="body" v-model="upm.uid" name="uid" lay-filter="uid_select" id="uid_select" class="layui-select" lay-search>
-                        <option value="">点我选择代理，支持搜索</option>
-                        <?php
-                        $a = $DB->query("select uid,name from taixue_wangke_user where uid!=1 ORDER BY `uid` ASC");
-                        while ($b = $DB->fetch($a)) {
-                            echo '<option v-pre value="' . intval($b['uid']) . '">[' . intval($b['uid']) . '] ' . hx($b['name']) . '</option>';
-                        }
-                        ?>
-                    </select>
+                    <!-- 编辑时代理、商品不可改，只显示已选项的名称 -->
+                    <el-select disabled v-model="upm.uid" name="uid" popper-class="layer_el_select" style="width:100%" placeholder="代理">
+                        <el-option v-for="u in upUserOptions" :key="u.uid" :label="userLabel(u)" :value="u.uid"></el-option>
+                    </el-select>
                 </div>
 
                 <div class="layui-input-group" style="width: 100%;margin-bottom:10px;">
                     <div class="layui-input-prefix" style="width: 80px; text-align: right;">
                         商品
                     </div>
-                    <select disabled="" lay-append-to="body" name="cid" v-model="upm.cid" lay-filter="up_cid_select" id="up_cid_select" class="layui-select" lay-search>
-                        <option value="">点我选择，可输入搜索</option>
-                        <?php
-                        $a = $DB->query("select * from taixue_wangke_class where status=1");
-                        while ($b = $DB->fetch($a)) {
-                            echo '<option v-pre value="' . intval($b['cid']) . '">[' . intval($b['cid']) . '] ' . hx($b['name']) . '</option>';
-                        }
-                        ?>
-                    </select>
+                    <el-select disabled v-model="upm.cid" name="cid" popper-class="layer_el_select" style="width:100%" placeholder="商品">
+                        <el-option v-for="c in upClassOptions" :key="c.cid" :label="classLabel(c)" :value="c.cid"></el-option>
+                    </el-select>
                 </div>
 
                 <div class="layui-input-group" style="width: 100%;margin-bottom:10px;">
@@ -158,15 +147,13 @@ $uid = (isset($_GET['uid']) && preg_match('/^\d+$/', (string)$_GET['uid'])) ? (s
                         指定代理
                     </div>
 
-                    <select lay-append-to="body" name="uid" lay-filter="uid_select" id="uid_select" class="layui-select" lay-search>
-                        <option value="">点我选择代理，支持搜索</option>
-                        <?php
-                        $a = $DB->query("select uid,name from taixue_wangke_user where uid!=1 ORDER BY `uid` ASC");
-                        while ($b = $DB->fetch($a)) {
-                            echo '<option v-pre value="' . intval($b['uid']) . '">[' . intval($b['uid']) . '] ' . hx($b['name']) . '</option>';
-                        }
-                        ?>
-                    </select>
+                    <!-- 代理多时不能全部渲染：按 UID/账号/名称远程搜索 -->
+                    <el-select v-model="addm.uid" name="uid" filterable remote clearable :remote-method="searchUser" :loading="userLoading"
+                        @change="onUserChange" @visible-change="onUserVisible"
+                        popper-class="layer_el_select" style="width:100%" placeholder="点我选择代理，可输入UID/账号/名称搜索">
+                        <el-option v-for="u in userOptions" :key="u.uid" :label="userLabel(u)" :value="u.uid"></el-option>
+                        <el-option v-if="users1.length >= 50" disabled :value="-1" label="仅显示前50条，请输入关键字缩小范围"></el-option>
+                    </el-select>
 
                 </div>
 
@@ -181,25 +168,19 @@ $uid = (isset($_GET['uid']) && preg_match('/^\d+$/', (string)$_GET['uid'])) ? (s
                     </div>
 
                     <!--商品-->
-                    <div v-if="addm.type==='0'">
-                        <select lay-append-to="body" name="cid" lay-filter="cid_select" id="cid_select" class="layui-select" lay-search>
-                            <option value="">点我选择，可输入搜索</option>
-                            <?php
-                            $a = $DB->query("select * from taixue_wangke_class where status=1 ORDER BY `sort` ASC");
-                            while ($b = $DB->fetch($a)) {
-                                echo '<option v-pre value="' . intval($b['cid']) . '">[' . intval($b['cid']) . '] ' . hx($b['name']) . '</option>';
-                            }
-                            ?>
-                        </select>
-                    </div>
+                    <!-- 商品上万：服务端搜索 + 滚动加载（class-picker.js） -->
+                    <el-select v-if="addm.type==='0'" v-model="addm.cid" name="cid" filterable remote clearable :remote-method="searchClass" :loading="classLoading"
+                        @change="v => rememberClass(v)" @visible-change="onClassVisible"
+                        popper-class="layer_el_select" style="width:100%" placeholder="点我选择，可输入名称或 ID 搜索">
+                        <el-option v-for="c in classOptions" :key="c.cid" :label="classLabel(c)" :value="c.cid"></el-option>
+                        <el-option v-if="classMoreText" v-class-more="onClassMore" class="class-more" disabled :value="-1" :label="classMoreText"></el-option>
+                    </el-select>
 
-                    <el-select v-if="addm.type==='1'" popper-class="layer_el_select" v-model="addm.cid" multiple collapse-tags collapse-tags-tooltip placeholder="请选择分类">
-                        <?php
-                        $a = $DB->query("select cid,name from taixue_wangke_class where status=1 ORDER BY `sort` ASC");
-                        while ($b = $DB->fetch($a)) {
-                            echo '<el-option label="[' . intval($b['cid']) . '] ' . hx($b['name']) . '" value="' . intval($b['cid']) . '"></el-option>';
-                        }
-                        ?>
+                    <el-select v-if="addm.type==='1'" popper-class="layer_el_select" v-model="addm.cid" multiple filterable remote collapse-tags collapse-tags-tooltip
+                        :remote-method="searchClass" :loading="classLoading" @change="onMultiChange" @visible-change="onClassVisible"
+                        style="width:100%" placeholder="请选择商品，可输入名称或 ID 搜索">
+                        <el-option v-for="c in multiOptions" :key="c.cid" :label="classLabel(c)" :value="c.cid"></el-option>
+                        <el-option v-if="classMoreText" v-class-more="onClassMore" class="class-more" disabled :value="-1" :label="classMoreText"></el-option>
                     </el-select>
                     <!--商品-->
 
@@ -258,11 +239,20 @@ $uid = (isset($_GET['uid']) && preg_match('/^\d+$/', (string)$_GET['uid'])) ? (s
 
 <script>
     const app = Vue.createApp({
+        mixins: [classPicker()],
         data() {
             return {
                 row: {
 
                 },
+                activeQuery: null, // 当前生效的筛选（翻页沿用）
+                users1: [], // 代理搜索结果
+                userLoading: false,
+                userSeq: 0,
+                userKeyword: '',
+                userPicked: null, // 添加弹窗已选代理（不在搜索结果里时仍保留选项）
+                upUser: null, // 编辑弹窗的代理（取名称显示）
+                multiPicked: {}, // 多选商品已选项 cid -> 商品，搜索换页后仍显示名称
                 uid: <?= json_encode($uid) ?>,
                 storeInfo: {},
                 modal_add_open_layer: null,
@@ -310,8 +300,119 @@ $uid = (isset($_GET['uid']) && preg_match('/^\d+$/', (string)$_GET['uid'])) ? (s
 
         },
         computed: {
+            userOptions() {
+                const p = this.userPicked;
+                if (p && p.uid !== '' && !this.users1.some(u => u.uid == p.uid)) {
+                    return [p].concat(this.users1);
+                }
+                return this.users1;
+            },
+            // 多选商品：已选的放前面（可能不在当前搜索结果里），再接搜索结果
+            multiOptions() {
+                const cids = Array.isArray(this.addm.cid) ? this.addm.cid : [];
+                const sel = new Set(cids.map(String));
+                const picked = cids.map(c => this.multiPicked[String(c)]).filter(Boolean);
+                return picked.concat(this.class1.filter(c => !sel.has(String(c.cid))));
+            },
+            // 编辑弹窗只显示该行的商品、代理
+            upClassOptions() {
+                return this.upm.cid === '' || this.upm.cid === undefined || this.upm.cid === null ? [] : [{
+                    cid: this.upm.cid,
+                    name: this.upm.name ? this.upm.name : '该商品已被删除'
+                }];
+            },
+            upUserOptions() {
+                return this.upm.uid === '' || this.upm.uid === undefined || this.upm.uid === null ? [] : [{
+                    uid: this.upm.uid,
+                    name: this.upUser ? this.upUser.name : '',
+                    user: this.upUser ? this.upUser.user : ''
+                }];
+            },
         },
         methods: {
+            // 翻页沿用当前筛选
+            goPage(p) {
+                this.get(p, this.activeQuery || undefined);
+            },
+            classLabel(c) {
+                return '[' + c.cid + '] ' + (c.name || '');
+            },
+            userLabel(u) {
+                return '[' + u.uid + '] ' + (u.name || u.user || '');
+            },
+            // 代理远程搜索（UID/账号/名称），服务端最多返回 50 条
+            searchUser(keyword) {
+                const seq = ++this.userSeq;
+                this.userKeyword = String(keyword || '').trim();
+                this.userLoading = true;
+                return axios.post('/apiadmin.php?act=mijia_users', {
+                    keyword: this.userKeyword,
+                    limit: 50
+                }, {
+                    emulateJSON: true
+                }).then(r => {
+                    if (seq !== this.userSeq) {
+                        return;
+                    }
+                    this.userLoading = false;
+                    if (r.data && r.data.code == 1) {
+                        this.users1 = Array.isArray(r.data.data) ? r.data.data : [];
+                    } else {
+                        layer.msg(r.data && r.data.msg ? r.data.msg : '获取代理列表失败', { icon: 2 });
+                    }
+                }).catch(() => {
+                    if (seq === this.userSeq) {
+                        this.userLoading = false;
+                        layer.msg('获取代理列表失败，请重试', { icon: 2 });
+                    }
+                });
+            },
+            onUserVisible(v) {
+                // 打开下拉时，上次搜索留下的筛选结果换回默认列表
+                if (v && (this.userKeyword !== '' || !this.users1.length)) {
+                    this.searchUser('');
+                }
+            },
+            onUserChange(v) {
+                this.userPicked = this.users1.find(u => u.uid == v) || (this.userPicked && this.userPicked.uid == v ? this.userPicked : null);
+            },
+            onClassVisible(v) {
+                if (v && (this.classQuery.keyword !== '' || !this.class1.length)) {
+                    this.searchClass('');
+                }
+            },
+            // 多选商品变化：记下已选项（搜索结果刷新后仍能显示名称）
+            onMultiChange(vals) {
+                const next = {};
+                (vals || []).forEach(v => {
+                    const k = String(v);
+                    next[k] = this.multiPicked[k] || this.class1.find(c => String(c.cid) === k);
+                });
+                this.multiPicked = next;
+            },
+            // 编辑弹窗：取代理名称用于显示
+            loadUpUser(uid) {
+                this.upUser = null;
+                if (uid === '' || uid === undefined || uid === null) {
+                    return;
+                }
+                axios.post('/apiadmin.php?act=mijia_users', {
+                    keyword: String(uid),
+                    limit: 5
+                }, {
+                    emulateJSON: true
+                }).then(r => {
+                    if (r.data && r.data.code == 1 && this.upm.uid == uid) {
+                        this.upUser = (r.data.data || []).find(u => u.uid == uid) || null;
+                    }
+                }).catch(() => {});
+            },
+            // 添加弹窗关闭/切换类型时清掉已选
+            resetPicked() {
+                this.userPicked = null;
+                this.multiPicked = {};
+                this.rememberClass(null);
+            },
             tableInit() {
                 const _this = this;
                 layui.table.render({
@@ -438,11 +539,19 @@ $uid = (isset($_GET['uid']) && preg_match('/^\d+$/', (string)$_GET['uid'])) ? (s
                             console.log("打开modal_add_open")
                             layui.form.render();
 
+                            // 打开时先放一页商品、代理，下拉框才有选项
+                            _this.searchClass('');
+                            _this.searchUser('');
+
                             layui.form.on('radio(addType-radio-filter)', (data) => {
                                 var elem = data.elem; // 获得 radio 原始 DOM 对象
                                 var checked = elem.checked; // 获得 radio 选中状态
                                 var value = elem.value; // 获得 radio 值
                                 _this.addm.type = value;
+                                // 多选（1 多个商品、3 多个分类）用数组，其余用单值
+                                _this.addm.cid = (value === '1' || value === '3') ? [] : '';
+                                _this.multiPicked = {};
+                                _this.rememberClass(null);
                                 setTimeout(() => {
                                     layui.form.render();
                                 }, 0)
@@ -489,8 +598,8 @@ $uid = (isset($_GET['uid']) && preg_match('/^\d+$/', (string)$_GET['uid'])) ? (s
                             ];
 
                             for (let i in addm_verify) {
-                                console.log(i)
-                                if (_this.addm[addm_verify[i].i] === '') {
+                                const v = _this.addm[addm_verify[i].i];
+                                if (v === '' || v === null || v === undefined || (Array.isArray(v) && !v.length)) {
                                     _this.$message.error(`请完善${addm_verify[i].t}`);
                                     return
                                 }
@@ -509,8 +618,8 @@ $uid = (isset($_GET['uid']) && preg_match('/^\d+$/', (string)$_GET['uid'])) ? (s
                                 };
                             }
                             _this.addm["type"] = '0';
-
-                            console.log(_this.addm)
+                            _this.addm.cid = '';
+                            _this.resetPicked();
                         },
                     })
                 })
@@ -518,6 +627,7 @@ $uid = (isset($_GET['uid']) && preg_match('/^\d+$/', (string)$_GET['uid'])) ? (s
             modal_up_open: function(res) {
                 const _this = this;
                 _this.upm = res;
+                _this.loadUpUser(res.uid);
                 layui.use(function() {
                     var $ = layui.jquery;
                     _this.modal_up_open_layer = layer.open({
@@ -542,7 +652,7 @@ $uid = (isset($_GET['uid']) && preg_match('/^\d+$/', (string)$_GET['uid'])) ? (s
                             _this.up_m();
                         },
                         end: function() {
-                            _this.get(vm.row.current_page);
+                            _this.goPage(_this.row.current_page);
                         }
                     })
                 })
@@ -563,11 +673,22 @@ $uid = (isset($_GET['uid']) && preg_match('/^\d+$/', (string)$_GET['uid'])) ? (s
                 }
 
 
+                // 记下生效的筛选，翻页沿用
+                _this.activeQuery = (cdata && cdata.uid !== '' && cdata.uid !== undefined && cdata.uid !== null) ? {
+                    uid: cdata.uid
+                } : null;
+
                 axios.post("/apiadmin.php?act=mijialist", jdata, {
                     emulateJSON: true
                 }).then(function(r) {
                     layer.close(load);
                     if (r.data.code == 1) {
+                        // 删除后当前页没数据了：退回最后一页
+                        const lastPage = Math.max(1, Number(r.data.last_page) || 1);
+                        if (!r.data.data.length && page > lastPage) {
+                            _this.get(lastPage, _this.activeQuery || undefined);
+                            return;
+                        }
                         _this.row = r.data;
                         _this.tableInit();
                     } else {
@@ -647,7 +768,7 @@ $uid = (isset($_GET['uid']) && preg_match('/^\d+$/', (string)$_GET['uid'])) ? (s
                 }).then(function(r) {
                     layer.close(load);
                     if (r.data.code == 1) {
-                        _this.get(_this.row.current_page);
+                        _this.goPage(_this.row.current_page);
                         layer.msg(r.data.msg, {
                             icon: 1
                         });
