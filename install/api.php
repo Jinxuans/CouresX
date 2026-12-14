@@ -141,6 +141,31 @@ function inst_varchar_len($type)
   return preg_match('/^varchar\((\d+)\)/', (string)$type, $m) ? (int)$m[1] : 0;
 }
 
+// 按索引名补齐缺少的索引；同一张表缺的索引合成一条 ALTER，只重建一次表。已有的同名索引不改
+// 表不存在时跳过（建表失败已经记过错误）
+function inst_ensure_indexes($mysqli, $tableIndexes, &$errors)
+{
+  foreach ($tableIndexes as $table => $indexes) {
+    $res = $mysqli->query("SHOW INDEX FROM $table");
+    if ($res === false) {
+      continue;
+    }
+    $existing = array();
+    while ($row = $res->fetch_assoc()) {
+      $existing[strtolower($row['Key_name'])] = true;
+    }
+    $adds = array();
+    foreach ($indexes as $name => $columns) {
+      if (!isset($existing[strtolower($name)])) {
+        $adds[] = "ADD INDEX $name $columns";
+      }
+    }
+    if ($adds) {
+      inst_q($mysqli, "ALTER TABLE $table " . implode(', ', $adds), "给表 $table 加索引", $errors);
+    }
+  }
+}
+
 // 接口
 switch ($act) {
   case 'mysql_is':
@@ -1059,6 +1084,26 @@ U校园：<br />
       ]
     ];
 
+    // 查询用的索引，全新安装和增量更新都会补齐
+    // utf8mb4 下 VARCHAR(255) 整列超过 MySQL 5.6 默认的 767 字节单列上限，这类列只索引前缀
+    $tableIndexes = array(
+      // 下单页平台列表：按分类筛选、按 sort 排序分页
+      'taixue_wangke_class' => array(
+        'class_idx_status_sort' => '(status, sort, cid)',
+        'class_idx_fenlei_status_sort' => '(fenlei, status, sort, cid)',
+      ),
+      // 平台列表、下单时查当前用户的密价
+      'taixue_wangke_mijia' => array(
+        'mijia_idx_uid_cid' => '(uid, cid)',
+      ),
+      // Runner 领单、按账号查进行中的订单、按设备回收订单
+      'taixue_wangke_order' => array(
+        'runner_idx_platform_cid_status_next' => '(runner_platform, cid, runner_status, dockstatus(16), runner_next_run_at(32), runner_attempts, oid)',
+        'runner_idx_account_active' => '(runner_platform, cid, user(64), runner_status, dockstatus(16), oid)',
+        'runner_idx_worker_claim' => '(runner_worker_id, runner_status, oid)',
+      ),
+    );
+
     // 失败的语句汇总在这里，非空则不算安装成功
     $errors = array();
     $tableCount = 0;
@@ -1201,6 +1246,8 @@ U校园：<br />
         inst_q($mysqli, 'ALTER TABLE taixue_wangke_fenlei MODIFY COLUMN time ' . $tableStructure['taixue_wangke_fenlei']['time'], '修改 fenlei.time', $errors);
       }
     }
+
+    inst_ensure_indexes($mysqli, $tableIndexes, $errors);
 
     $mysqli->close();
 

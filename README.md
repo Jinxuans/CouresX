@@ -30,10 +30,9 @@
 2. 配置伪静态：
    - Nginx：参考 [`nginx.htaccess`](nginx.htaccess)（其中也包含禁止访问 `redis/logs/` 的规则）
    - Apache：直接使用自带的 `.htaccess`
-3. 访问站点首页，会自动跳转到安装页，按提示填写数据库信息。
-4. 安装完成后执行一次 [`sql/runner_indexes.sql`](sql/runner_indexes.sql)，给订单表加索引。
-5. 配置定时任务，按需定时访问 `cron.php?act=add`、`add2`、`ziying`、`update` 到 `update5`。
-6. 进入后台，填写站点、支付、邮件（SMTP）、聚合登录等配置。
+3. 访问站点首页，会自动跳转到安装页，按提示填写数据库信息。安装程序会建表并补齐查询用的索引；老站升级选"增量更新"即可补上缺少的列和索引（数据多时加索引会锁表一段时间，建议在低峰期执行）。
+4. 配置定时任务，按需定时访问 `cron.php?act=add`、`add2`、`ziying`、`update` 到 `update5`。
+5. 进入后台，填写站点、支付、邮件（SMTP）、聚合登录等配置。
 
 需要重新安装时：删除 `install/install.lock`，再把 `install/index.zip` 解压到 `install/` 目录。
 
@@ -57,7 +56,6 @@ git update-index --skip-worktree confing/config.php
 ├── index/            用户端与管理后台页面
 ├── install/          安装器
 ├── redis/            Redis 队列消费者与后台守护进程
-├── sql/              数据库补充脚本
 ├── PHPMailer/        邮件（第三方库）
 ├── layuiadmin/       后台 UI（第三方库）
 └── assets/           前端静态资源（第三方库）
