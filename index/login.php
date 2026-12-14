@@ -208,26 +208,26 @@ if ($islogin == 1) {
 </body>
 
 <script>
+    // 版本变化时只校正本地主题缓存（缓存的主题已被删掉时换成默认主题），不清登录状态；静态资源靠链接里的 ?sv=版本号 刷新
     if (localStorage.getItem('v') != <?= json_encode((string)$conf["version"]) ?>) {
-        localStorage.clear();
-        sessionStorage.clear();
-        const cookies = document.cookie.split(";");
-        for (let i = 0; i < cookies.length; i++) {
-            const cookie = cookies[i];
-            const eqPos = cookie.indexOf("=");
-            const name = eqPos > -1 ? cookie.substr(0, eqPos) : cookie;
-            document.cookie = name + "=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/";
-        }
         const themesAll = <?php
             $themesArr = json_decode((string)$conf['themesData'], true);
             echo json_encode(is_array($themesArr) ? $themesArr : array());
         ?>;
-        let themesData_default = themesAll.filter(i => i.id == <?= json_encode((string)$conf['themesData_default']) ?>)[0] || themesAll[0];
-        if (themesData_default) {
-            localStorage.setItem('theme', JSON.stringify({
-                id: themesData_default.id,
-                url: themesData_default.url
-            }));
+        let themeCached = null;
+        try {
+            themeCached = JSON.parse(localStorage.getItem('theme'));
+        } catch (e) {}
+        if (!themeCached || !themesAll.some(i => i.id == themeCached.id && i.url == themeCached.url)) {
+            let themesData_default = themesAll.filter(i => i.id == <?= json_encode((string)$conf['themesData_default']) ?>)[0] || themesAll[0];
+            if (themesData_default) {
+                localStorage.setItem('theme', JSON.stringify({
+                    id: themesData_default.id,
+                    url: themesData_default.url
+                }));
+            } else {
+                localStorage.removeItem('theme');
+            }
         }
         localStorage.setItem('v', <?= json_encode((string)$conf["version"]) ?>)
     }
