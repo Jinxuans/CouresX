@@ -102,7 +102,7 @@ require_once('head.php');
                 <form class="layui-form" lay-filter="classSearch-filter" action="">
                     <div class="layui-form-item">
                         <div class="layui-inline">
-                            <input type="text" name="name" lay-verify="required" placeholder="请输入商品名称" autocomplete="off" class="layui-input">
+                            <input type="text" name="name" lay-verify="required" placeholder="商品名称或ID" autocomplete="off" class="layui-input">
                         </div>
                         <div class="layui-inline">
                             <button type="button" class="layui-btn layui-bg-blue" @click="classSearch()">查询</button>
@@ -397,7 +397,7 @@ require_once('head.php');
                             t: '每个代理的配置都是独立的，商城页面将展示你的独立配置，商城前端按商品管理端上架时间排序',
                         },
                         {
-                            t: '你的成本不得低于售价！成本会自动同步管理员配置，请注意你的售价，低于成本的商品不会在商城显示！',
+                            t: '售价不得低于成本！成本会自动同步管理员配置，售价低于成本的商品，商城按默认售价（成本 + 默认加价）显示',
                         },
                     ],
                     list: {
@@ -685,7 +685,7 @@ require_once('head.php');
                     } else {
                         _this.flID.ok = false;
                         layer.closeAll();
-                        layer.msg("网络错误，请重试！");
+                        layer.msg(r.data && r.data.msg ? r.data.msg : "网络错误，请重试！");
                     }
                 })
             },
@@ -906,7 +906,7 @@ require_once('head.php');
                     } else {
                         _this.classID.ok = false;
                         layer.closeAll();
-                        layer.msg("网络错误，请重试！");
+                        layer.msg(r.data && r.data.msg ? r.data.msg : "网络错误，请重试！");
                     }
                 })
             },

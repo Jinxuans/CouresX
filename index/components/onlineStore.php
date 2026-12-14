@@ -39,6 +39,8 @@ $_SESSION['addsalt'] = $addsalt;
 	<script src="assets/js/aes.js"></script>
 
     <?php include_once($root.'/index/components/jscss.php'); ?>
+    <!-- 商品下拉框：滚动加载（指令和选项状态复用 class-picker.js，取数方法在本页覆盖成店铺接口） -->
+    <script src="/index/assets/js/class-picker.js"></script>
 </head>
 
 <style>
@@ -175,14 +177,15 @@ $_SESSION['addsalt'] = $addsalt;
     									<!--<label class="col-sm-2 control-label">平台</label>-->
     									<div class="">
     										<!--<select class="form-control" v-model="cid" @change="tips(cid);">-->
-    										<el-select id="select" v-model="cid" @change="tips(cid)" popper-class="lioverhide" :popper-append-to-body="false" filterable placeholder="先选渠道，再选平台，支持搜索" style="scroll 99%;width:100%">
+    										<el-select id="select" v-model="cid" @change="tips(cid)" popper-class="lioverhide" :popper-append-to-body="false" filterable remote :remote-method="searchClass" :loading="classLoading" placeholder="先选渠道，再选平台，支持名称或 ID 搜索" style="scroll 99%;width:100%">
     
-    											<el-option v-for="class2 in class1" :key="class2.cid" :label="class2.name+'('+class2.price+'元)'" :value="class2.cid">
+    											<el-option v-for="class2 in classOptions" :key="class2.cid" :label="class2.name+'('+class2.price+'元)'" :value="class2.cid">
     												<div style="position: relative;">
     													<div style="float: left; width: 92%; overflow: auto;">{{ class2.name }}</div>
     													<div style="color: rgb(132, 146, 166); font-size: 13px; z-index: 1; position: absolute; right: 0;">{{ class2.price}}</div>
     												</div>
     											</el-option>
+    											<el-option v-if="classMoreText" v-class-more="onClassMore" class="class-more" disabled :value="-1" :label="classMoreText"></el-option>
     
     										</el-select>
     									</div>
@@ -395,6 +398,7 @@ $_SESSION['addsalt'] = $addsalt;
 
 <script>
     const app = Vue.createApp({
+        mixins: [classPicker()],
         data(){
             return{
                 window: window,
@@ -426,7 +430,7 @@ $_SESSION['addsalt'] = $addsalt;
     			},
     			cid: '',
     			miaoshua: '',
-    			class1: '',
+    			class1: [], // 已加载的商品（class-picker 也用这个名字）
     			class3: '',
     			activems: false,
     			checked: false,
@@ -563,7 +567,7 @@ $_SESSION['addsalt'] = $addsalt;
 					if (r.data.code === 1) {
 						_this.fllist = r.data
 					} else {
-						layer.msg("分类获取失败，请刷新页面！");
+						layer.msg(r.data && r.data.msg ? r.data.msg : "分类获取失败，请刷新页面！");
 					}
 					layer.close(loadIndex);
 				})
@@ -986,47 +990,148 @@ $_SESSION['addsalt'] = $addsalt;
 					}
 				}
 			},
-			fenlei: function(id) {
-				var load = layer.load(0);
+			// 游客商品列表：按店铺分页 + 搜索（覆盖 class-picker 默认的后台接口）；返回的 Promise 不会 reject
+			searchClass: function(keyword) {
 				const _this = this;
-				axios.post("/api/tourist.php?act=getclass", {
+				const seq = ++_this.classSeq;
+				const query = {
+					fenlei: _this.fid === undefined || _this.fid === null ? '' : _this.fid,
+					keyword: String(keyword || '').trim(),
+				};
+				_this.classLoading = true;
+				_this.classMoreLoading = false;
+				_this.classMoreFailed = false;
+				return axios.post("/api/tourist.php?act=getclass", {
 					uid: _this.uid,
-					fenlei: id
+					fenlei: query.fenlei,
+					keyword: query.keyword,
+					limit: 50,
 				}, {
 					emulateJSON: true
 				}).then(function(r) {
-					layer.close(load);
-					if (r.data.code == 1) {
-						_this.class1 = r.data.data;
+					if (seq !== _this.classSeq) {
+						return;
+					}
+					_this.classLoading = false;
+					if (r.data && r.data.code == 1) {
+						_this.classQuery = query;
+						_this.class1 = Array.isArray(r.data.data) ? r.data.data : [];
+						_this.classOffset = _this.class1.length;
+						_this.classTotal = Number(r.data.total) || _this.class1.length;
 					} else {
-						layer.msg(r.data.msg, {
+						layer.msg(r.data && r.data.msg ? r.data.msg : '获取商品列表失败', {
 							icon: 2
 						});
 					}
+				}).catch(function() {
+					if (seq !== _this.classSeq) {
+						return;
+					}
+					_this.classLoading = false;
+					layer.msg('获取商品列表失败，请重试', {
+						icon: 2
+					});
 				});
-
 			},
-			getclass: function() {
-				var load = layer.load(0);
+			// 列表末尾提示进入可视区域：加载下一页，沿用当前搜索条件
+			onClassMore: function(visible) {
 				const _this = this;
+				if (!visible) {
+					_this.classMoreFailed = false;
+					return;
+				}
+				if (_this.classLoading || _this.classMoreLoading || _this.classMoreFailed || _this.classOffset >= _this.classTotal) {
+					return;
+				}
+				const seq = _this.classSeq; // 期间有新搜索就丢弃这一页
+				_this.classMoreLoading = true;
 				axios.post("/api/tourist.php?act=getclass", {
-					uid: _this.uid
+					uid: _this.uid,
+					fenlei: _this.classQuery.fenlei,
+					keyword: _this.classQuery.keyword,
+					offset: _this.classOffset,
+					limit: 50,
 				}, {
 					emulateJSON: true
 				}).then(function(r) {
+					if (seq !== _this.classSeq) {
+						return;
+					}
+					_this.classMoreLoading = false;
+					if (!(r.data && r.data.code == 1)) {
+						_this.classMoreFailed = true;
+						return;
+					}
+					const rows = Array.isArray(r.data.data) ? r.data.data : [];
+					// 两次请求之间有商品上架，后面的会往后挪，去掉已经有的
+					const seen = new Set(_this.class1.map(function(c) {
+						return String(c.cid);
+					}));
+					_this.class1 = _this.class1.concat(rows.filter(function(c) {
+						return !seen.has(String(c.cid));
+					}));
+					_this.classOffset += rows.length;
+					// 两次请求之间有商品下架，可能取不到剩下的，以实际为准，免得一直提示加载更多
+					_this.classTotal = rows.length ? (Number(r.data.total) || _this.classOffset) : _this.classOffset;
+				}).catch(function() {
+					if (seq === _this.classSeq) {
+						_this.classMoreLoading = false;
+						_this.classMoreFailed = true;
+					}
+				});
+			},
+			// 选中商品后取详情（含说明）；返回详情，取不到或已被更新的选择取代时返回 null
+			pickClass: function(cid) {
+				const _this = this;
+				_this.rememberClass(cid);
+				const seq = ++_this.classInfoSeq;
+				if (!cid) {
+					return Promise.resolve(null);
+				}
+				return axios.post("/api/tourist.php?act=getinfo", {
+					uid: _this.uid,
+					cid: cid
+				}, {
+					emulateJSON: true
+				}).then(function(r) {
+					if (seq !== _this.classInfoSeq) {
+						return null;
+					}
+					if (r.data && r.data.code == 1 && r.data.data) {
+						_this.classPicked = r.data.data;
+						return r.data.data;
+					}
+					layer.msg(r.data && r.data.msg ? r.data.msg : '获取商品详情失败', {
+						icon: 2
+					});
+					return null;
+				}).catch(function() {
+					if (seq === _this.classInfoSeq) {
+						layer.msg('获取商品详情失败，请重试', {
+							icon: 2
+						});
+					}
+					return null;
+				});
+			},
+			// 换分类：清掉已选商品，按新分类重新搜索
+			fenlei: function(id) {
+				const _this = this;
+				_this.cid = '';
+				_this.classPicked = null;
+				_this.classInfoSeq++;
+				_this.content = '';
+				_this.noInfo = false;
+				_this.has_getnoun = false;
+				_this.searchClass('');
+			},
+			getclass: function() {
+				const _this = this;
+				_this.searchClass('').then(function() {
 					if (vm.qd_notice) {
 						_this.qd_notice_open()
 					}
-					layer.close(load);
-					if (r.data.code == 1) {
-						_this.class1 = r.data.data;
-					} else {
-						layer.msg(r.data.msg, {
-							icon: 2
-						});
-					}
 				});
-
 			},
 			getnock: function(cid) {
 				const _this = this;
@@ -1053,37 +1158,34 @@ $_SESSION['addsalt'] = $addsalt;
 				const _this = this;
 				_this.noInfo = false;
 				_this.has_getnoun = false;
-				for (var i = 0; _this.class1.length > i; i++) {
-					if (_this.class1[i].cid == message) {
-						_this.show = true;
-						_this.content = _this.class1[i].content;
-						if (!_this.class1[i].getnoun) {
-							_this.noInfo = true;
-						}
-						if (_this.class1.find(item => item.cid === vm.cid).getnoun) {
-							_this.has_getnoun = true;
-						}
-						_this.$notify.closeAll();
-						if (_this.xdsmopen) {
-							_this.$notify({
-								title: '说明',
-								dangerouslyUseHTMLString: true,
-								message: _this.class1[i].content ? _this.class1[i].content : '暂无',
-								position: 'bottom-left'
-							});
-						}
-
-						return false;
-						if (_this.class1[i].miaoshua == 1) {
-							_this.activems = true;
-						} else {
-							_this.activems = false;
-						}
-						return false;
-
-					}
-
+				_this.content = '';
+				// 先用列表里的数据判断要不要查课，说明稍后取
+				const item = _this.rememberClass(message);
+				if (!item) {
+					return false;
 				}
+				_this.show = true;
+				if (!item.getnoun) {
+					_this.noInfo = true;
+				} else {
+					_this.has_getnoun = true;
+				}
+				_this.$notify.closeAll();
+				_this.pickClass(message).then(function(info) {
+					if (!info || _this.cid != message) {
+						return;
+					}
+					_this.content = info.content;
+					if (_this.xdsmopen) {
+						_this.$notify({
+							title: '说明',
+							dangerouslyUseHTMLString: true,
+							message: info.content ? info.content : '暂无',
+							position: 'bottom-left'
+						});
+					}
+				});
+				return false;
 
 			},
 			tips2: function() {

@@ -157,13 +157,134 @@ function inst_ensure_indexes($mysqli, $tableIndexes, &$errors)
     $adds = array();
     foreach ($indexes as $name => $columns) {
       if (!isset($existing[strtolower($name)])) {
-        $adds[] = "ADD INDEX $name $columns";
+        // uniq_ 开头的是唯一索引
+        $adds[] = (strpos($name, 'uniq_') === 0 ? 'ADD UNIQUE INDEX' : 'ADD INDEX') . " $name $columns";
       }
     }
     if ($adds) {
       inst_q($mysqli, "ALTER TABLE $table " . implode(', ', $adds), "给表 $table 加索引", $errors);
     }
   }
+}
+
+// 取前 $len 个字符（按 UTF-8 字符算，不会截断半个字）
+function inst_cut($s, $len)
+{
+  return preg_match('/^.{0,' . (int)$len . '}/su', (string)$s, $m) ? $m[0] : '';
+}
+
+// 一批店铺配置写入新表；已有的行不覆盖（ON DUPLICATE KEY UPDATE 只是占位，不改任何列）
+function inst_mall_flush($mysqli, $table, $columns, &$tuples, &$errors)
+{
+  if (!$tuples) {
+    return true;
+  }
+  $ok = inst_q($mysqli, "INSERT INTO $table ($columns) VALUES " . implode(',', $tuples) . ' ON DUPLICATE KEY UPDATE uid=uid', "迁移店铺配置到 $table", $errors);
+  $tuples = array();
+  return $ok;
+}
+
+// 把 class / fenlei 表 mall_custom 列里的店铺配置（JSON）迁到 taixue_wangke_mall_class / taixue_wangke_mall_fenlei。
+// 每批 1000 个商品；坏 JSON、不是数组的条目跳过；同一商品里同一店铺有多条时取第一条（和原来按顺序找的结果一致）。
+// 迁完在配置表记一条标记，之后不再迁；已在新表里的行不覆盖，迁移后店主在新表里改的数据不会被旧 JSON 冲掉。mall_custom 列保留不动
+function inst_mall_migrate($mysqli, &$errors)
+{
+  $res = $mysqli->query("SELECT k FROM taixue_wangke_config WHERE v='mall_custom_migrated' LIMIT 1");
+  if ($res === false) {
+    $errors[] = '检查店铺配置迁移标记：' . $mysqli->error;
+    return;
+  }
+  if ($res->num_rows > 0) {
+    return;
+  }
+  if (function_exists('set_time_limit')) {
+    @set_time_limit(0);
+  }
+
+  // 商品
+  $last = 0;
+  while (true) {
+    $res = $mysqli->query("SELECT cid, fenlei, mall_custom FROM taixue_wangke_class WHERE cid > $last AND mall_custom IS NOT NULL AND mall_custom <> '' ORDER BY cid LIMIT 1000");
+    if ($res === false) {
+      $errors[] = '读取商品的店铺配置：' . $mysqli->error;
+      return;
+    }
+    if ($res->num_rows == 0) {
+      break;
+    }
+    $tuples = array();
+    while ($row = $res->fetch_assoc()) {
+      $last = (int)$row['cid'];
+      $mc = json_decode($row['mall_custom'], true);
+      if (!is_array($mc)) {
+        continue;
+      }
+      $seen = array();
+      foreach ($mc as $e) {
+        if (!is_array($e) || !isset($e['uid']) || !is_scalar($e['uid'])) {
+          continue;
+        }
+        $uid = (int)$e['uid'];
+        if ($uid < 1 || isset($seen[$uid])) {
+          continue;
+        }
+        $seen[$uid] = true;
+        $name = isset($e['name']) && is_scalar($e['name']) ? "'" . $mysqli->real_escape_string(inst_cut($e['name'], 255)) . "'" : 'NULL';
+        $price = isset($e['price']) && is_numeric($e['price']) && abs((float)$e['price']) < 1e9 ? "'" . sprintf('%.4F', round((float)$e['price'], 4)) . "'" : 'NULL';
+        $status = isset($e['status']) && $e['status'] == 1 ? 1 : 0;
+        // 没写分类的取商品当前的分类（和原来补默认值一致）
+        $fenleiSrc = array_key_exists('fenlei', $e) ? $e['fenlei'] : $row['fenlei'];
+        $fenlei = isset($fenleiSrc) && is_scalar($fenleiSrc) ? "'" . $mysqli->real_escape_string(inst_cut($fenleiSrc, 11)) . "'" : 'NULL';
+        $tuples[] = "($uid,$last,$name,$price,$status,$fenlei)";
+        if (count($tuples) >= 500 && !inst_mall_flush($mysqli, 'taixue_wangke_mall_class', 'uid,cid,name,price,status,fenlei', $tuples, $errors)) {
+          return;
+        }
+      }
+    }
+    $res->free();
+    if (!inst_mall_flush($mysqli, 'taixue_wangke_mall_class', 'uid,cid,name,price,status,fenlei', $tuples, $errors)) {
+      return;
+    }
+  }
+
+  // 分类（数量有限，一次读完）
+  $res = $mysqli->query("SELECT id, mall_custom FROM taixue_wangke_fenlei WHERE mall_custom IS NOT NULL AND mall_custom <> '' ORDER BY id");
+  if ($res === false) {
+    $errors[] = '读取分类的店铺配置：' . $mysqli->error;
+    return;
+  }
+  $tuples = array();
+  while ($row = $res->fetch_assoc()) {
+    $fid = (int)$row['id'];
+    $mc = json_decode($row['mall_custom'], true);
+    if (!is_array($mc)) {
+      continue;
+    }
+    $seen = array();
+    foreach ($mc as $e) {
+      if (!is_array($e) || !isset($e['uid']) || !is_scalar($e['uid'])) {
+        continue;
+      }
+      $uid = (int)$e['uid'];
+      if ($uid < 1 || isset($seen[$uid])) {
+        continue;
+      }
+      $seen[$uid] = true;
+      $name = isset($e['name']) && is_scalar($e['name']) ? "'" . $mysqli->real_escape_string(inst_cut($e['name'], 255)) . "'" : 'NULL';
+      // 没写显示状态的按显示算（和原来补默认值一致）
+      $status = !array_key_exists('status', $e) || (isset($e['status']) && $e['status'] == 1) ? 1 : 0;
+      $tuples[] = "($uid,$fid,$name,$status)";
+      if (count($tuples) >= 500 && !inst_mall_flush($mysqli, 'taixue_wangke_mall_fenlei', 'uid,fid,name,status', $tuples, $errors)) {
+        return;
+      }
+    }
+  }
+  $res->free();
+  if (!inst_mall_flush($mysqli, 'taixue_wangke_mall_fenlei', 'uid,fid,name,status', $tuples, $errors)) {
+    return;
+  }
+
+  inst_q($mysqli, "INSERT INTO taixue_wangke_config (v, k) VALUES ('mall_custom_migrated', '1') ON DUPLICATE KEY UPDATE k='1'", '记录店铺配置迁移完成', $errors);
 }
 
 // 接口
@@ -352,6 +473,25 @@ switch ($act) {
         'name' => 'VARCHAR(255) COLLATE utf8mb4_unicode_ci',
         'time' => 'VARCHAR(32) COLLATE utf8mb4_unicode_ci DEFAULT "" ',
         'mall_custom' => 'MEDIUMTEXT COLLATE utf8mb4_unicode_ci',
+      ),
+      // 店铺（代理）的商品配置：店铺 uid + 商品 cid 一行；没有行 = 下架、名称/分类跟随商品、默认售价
+      'taixue_wangke_mall_class' => array(
+        'id' => 'INT(11) AUTO_INCREMENT PRIMARY KEY',
+        'uid' => 'INT(11) NOT NULL DEFAULT 0 COMMENT "店铺(代理)uid" ',
+        'cid' => 'INT(11) NOT NULL DEFAULT 0 COMMENT "商品cid" ',
+        'name' => 'VARCHAR(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT "店铺自定义名称，NULL跟随商品" ',
+        'price' => 'DECIMAL(14,4) DEFAULT NULL COMMENT "店铺售价，NULL用默认售价" ',
+        'status' => 'TINYINT(4) NOT NULL DEFAULT 0 COMMENT "店铺里是否上架" ',
+        'fenlei' => 'VARCHAR(11) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT "店铺里的分类" ',
+        'sort' => 'INT(11) NOT NULL DEFAULT 0 COMMENT "店铺里的排序，大的靠前" ',
+      ),
+      // 店铺（代理）的分类配置：店铺 uid + 分类 id 一行；没有行 = 显示、名称跟随分类
+      'taixue_wangke_mall_fenlei' => array(
+        'id' => 'INT(11) AUTO_INCREMENT PRIMARY KEY',
+        'uid' => 'INT(11) NOT NULL DEFAULT 0 COMMENT "店铺(代理)uid" ',
+        'fid' => 'INT(11) NOT NULL DEFAULT 0 COMMENT "分类id" ',
+        'name' => 'VARCHAR(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT "店铺自定义名称，NULL跟随分类" ',
+        'status' => 'TINYINT(4) NOT NULL DEFAULT 1 COMMENT "店铺里是否显示" ',
       ),
       'taixue_wangke_gongdan' => array(
         'gid' => 'INT(11) AUTO_INCREMENT PRIMARY KEY',
@@ -1084,6 +1224,15 @@ U校园：<br />
         'class_idx_status_sort' => '(status, sort, cid)',
         'class_idx_fenlei_status_sort' => '(fenlei, status, sort, cid)',
       ),
+      // 店铺商城：游客商品列表按店铺、上架状态、排序取一页，按分类筛选；店铺 + 商品唯一
+      'taixue_wangke_mall_class' => array(
+        'uniq_mall_class_uid_cid' => '(uid, cid)',
+        'mall_class_idx_uid_status_sort' => '(uid, status, sort, cid)',
+        'mall_class_idx_uid_fenlei_status_sort' => '(uid, fenlei, status, sort, cid)',
+      ),
+      'taixue_wangke_mall_fenlei' => array(
+        'uniq_mall_fenlei_uid_fid' => '(uid, fid)',
+      ),
       // 平台列表、下单时查当前用户的密价
       'taixue_wangke_mijia' => array(
         'mijia_idx_uid_cid' => '(uid, cid)',
@@ -1254,6 +1403,11 @@ U校园：<br />
     }
 
     inst_ensure_indexes($mysqli, $tableIndexes, $errors);
+
+    // 增量更新：旧版本存在 mall_custom 列里的店铺配置迁到新表（唯一索引已在上一步建好）
+    if ($installType === 'xz' && count($errors) === 0) {
+      inst_mall_migrate($mysqli, $errors);
+    }
 
     $mysqli->close();
 

@@ -91,7 +91,7 @@ function shop_must_ready()
     }
 }
 
-// JSON 字符串解码成数组，不是数组返回 null（paydata、touristdata、mall_custom 共用）
+// JSON 字符串解码成数组，不是数组返回 null（paydata、touristdata 共用）
 function json_array($raw)
 {
     $r = json_decode((string)$raw, true);
@@ -199,119 +199,122 @@ function shop_add_price($cost)
     return round($r, 2);
 }
 
-// 在 mall_custom 里找店铺的独立配置，没有返回 -1
-function mall_find($mc, $uid)
-{
-    foreach ($mc as $k => $v) {
-        if (is_array($v) && isset($v['uid']) && (int)$v['uid'] === (int)$uid) {
-            return $k;
-        }
-    }
-    return -1;
-}
-
-// 同步店铺的商品独立配置：补齐新增商品，管理员下架的商品同步下架，售价低于成本的抬到成本。
-// 只有内容变化才写库
-function cldata_init($uid, $shop)
+// 查店铺数据表。站点更新了代码但没运行安装程序的增量更新时表不存在：直接返回提示，不报 PHP 错误，也不在这里建表、迁移
+function mall_missing_exit()
 {
     global $DB;
-    $uid = (int)$uid;
-    $addprice = row_get($shop, 'addprice');
-
-    $res = $DB->query("select cid,name,price,yunsuan,fenlei,status,mall_custom from taixue_wangke_class order by cid");
-    $rows = array();
-    while ($row = $DB->fetch($res)) {
-        $rows[] = $row;
-    }
-
-    foreach ($rows as $value) {
-        $mc = json_array($value['mall_custom']);
-        if ($mc === null) {
-            $mc = array();
-        }
-        $before = json_encode($mc, JSON_UNESCAPED_UNICODE);
-
-        $cost = class_cost($value, $addprice);
-        $duli = array(
-            "uid" => $uid,
-            "name" => $value['name'],
-            "price" => shop_add_price($cost),
-            "status" => 0,
-            "fenlei" => $value['fenlei'],
-        );
-
-        $idx = mall_find($mc, $uid);
-        if ($idx < 0) {
-            $mc[] = $duli;
-        } else {
-            $e = $mc[$idx];
-            if ((int)$value['status'] === 0) {
-                $e['status'] = 0;
-            }
-            if (!isset($e['price']) || !is_numeric($e['price']) || $cost > (float)$e['price']) {
-                $e['price'] = $duli['price'];
-            }
-            foreach ($duli as $k => $v) {
-                if (!array_key_exists($k, $e)) {
-                    $e[$k] = $v;
-                }
-            }
-            $mc[$idx] = $e;
-        }
-
-        $after = json_encode($mc, JSON_UNESCAPED_UNICODE);
-        if ($after !== false && $after !== $before) {
-            $DB->query("update taixue_wangke_class set mall_custom='" . t_esc($after) . "' where cid='" . (int)$value['cid'] . "' ");
+    foreach (array('taixue_wangke_mall_class', 'taixue_wangke_mall_fenlei') as $t) {
+        $res = $DB->query("show tables like '{$t}'");
+        if (!$res || !$DB->fetch($res)) {
+            tourist_out(array("code" => -1, "msg" => "商城数据未升级，请管理员运行安装程序的增量更新"));
         }
     }
 }
 
-// 同步店铺的分类独立配置：补齐新增分类，管理员下架的分类同步下架。只有内容变化才写库
-function fldata_init($uid)
+// 执行涉及店铺数据表的语句；失败时先看是不是表缺失（只在失败时多查一次），其它错误返回 false 由调用方处理
+function mall_q($sql)
+{
+    global $DB;
+    $res = $DB->query($sql);
+    if ($res === false) {
+        mall_missing_exit();
+    }
+    return $res;
+}
+
+// 取一行（没有返回 null）
+function mall_row($sql)
+{
+    global $DB;
+    $res = mall_q($sql);
+    $row = $res ? $DB->fetch($res) : null;
+    return $row ? $row : null;
+}
+
+// 取 count(*)
+function mall_count($sql)
+{
+    $row = mall_row($sql);
+    return $row ? (int)reset($row) : 0;
+}
+
+// 店铺的商品配置存在 taixue_wangke_mall_class（店铺uid + 商品cid 一行），分类配置存在 taixue_wangke_mall_fenlei。
+// 没有行的商品：下架，名称、分类跟随商品，售价用默认售价；没有行的分类：显示，名称跟随分类。
+// 管理员下架的商品、分类，所有店铺一律不显示。class、fenlei 表的 mall_custom 列不再读写
+
+// 店铺售价：库里的售价缺失、不是数字或低于成本时用默认售价（成本 + 默认加价）。返回 array(售价, 是否要回写)
+function mall_price($stored, $cost)
+{
+    if ($stored === null || !is_numeric($stored) || $cost > (float)$stored) {
+        return array(shop_add_price($cost), true);
+    }
+    return array((float)$stored, false);
+}
+
+// 把抬到成本以上的售价回写（只写当前这一页里的几行）。$fixes：cid => 售价
+function mall_price_save($uid, $fixes)
+{
+    global $DB;
+    foreach ($fixes as $cid => $price) {
+        mall_q("update taixue_wangke_mall_class set price='" . sprintf('%.4F', $price) . "' where uid='" . (int)$uid . "' and cid='" . (int)$cid . "' ");
+    }
+}
+
+// LIKE 里的 % _ \ 按普通字符匹配
+function like_esc($s)
+{
+    return t_esc(addcslashes((string)$s, '%_\\'));
+}
+
+// 是不是合法 UTF-8（库是 utf8mb4，非法字节串写不进去）
+function utf8_ok($s)
+{
+    return preg_match('//u', (string)$s) === 1;
+}
+
+// 游客看到的商品列表项：$rows 来自 mall_class 连 class，列别名 cid/cname/cprice/yunsuan/getnoun/mid/mname/mprice[/content]
+function mall_visitor_items($rows, $addprice, $uid, $withContent)
+{
+    $items = array();
+    $fixes = array();
+    foreach ($rows as $r) {
+        $cost = class_cost(array('price' => $r['cprice'], 'yunsuan' => $r['yunsuan']), $addprice);
+        list($price, $fix) = mall_price($r['mprice'], $cost);
+        if ($fix) {
+            $fixes[$r['cid']] = $price;
+        }
+        $item = array(
+            "cid" => $r['cid'],
+            "name" => $r['mname'] !== null ? $r['mname'] : $r['cname'],
+            "price" => $price,
+            "getnoun" => $r['getnoun'],
+        );
+        if ($withContent) {
+            $item["content"] = $r['content'];
+        }
+        $items[] = $item;
+    }
+    mall_price_save($uid, $fixes);
+    return $items;
+}
+
+// 取店铺里一个已上架商品下单用的字段；商品不存在、已下架或店铺没上架时返回 null，原因写进 $err
+function mall_class_row($uid, $cid, &$err)
 {
     global $DB;
     $uid = (int)$uid;
-
-    $res = $DB->query("select id,name,status,mall_custom from taixue_wangke_fenlei order by id");
-    $rows = array();
-    while ($row = $DB->fetch($res)) {
-        $rows[] = $row;
+    $cid = (int)$cid;
+    $rs = mall_row("select c.cid,c.name,c.getnoun,c.noun,c.nocheck,c.changePass,c.price,c.yunsuan,c.queryplat,c.docking,c.status,c.fenlei,c.sort,m.status as mstatus,m.price as mprice from taixue_wangke_class c left join taixue_wangke_mall_class m on m.uid='{$uid}' and m.cid=c.cid where c.cid='{$cid}' limit 1 ");
+    if (!$rs || (int)$rs['status'] !== 1) {
+        $err = "商品不存在或已下架";
+        return null;
     }
-
-    foreach ($rows as $value) {
-        $mc = json_array($value['mall_custom']);
-        if ($mc === null) {
-            $mc = array();
-        }
-        $before = json_encode($mc, JSON_UNESCAPED_UNICODE);
-
-        $duli = array(
-            "uid" => $uid,
-            "name" => $value['name'],
-            "status" => 1,
-        );
-
-        $idx = mall_find($mc, $uid);
-        if ($idx < 0) {
-            $mc[] = $duli;
-        } else {
-            $e = $mc[$idx];
-            if ((int)$value['status'] === 0) {
-                $e['status'] = 0;
-            }
-            foreach ($duli as $k => $v) {
-                if (!array_key_exists($k, $e)) {
-                    $e[$k] = $v;
-                }
-            }
-            $mc[$idx] = $e;
-        }
-
-        $after = json_encode($mc, JSON_UNESCAPED_UNICODE);
-        if ($after !== false && $after !== $before) {
-            $DB->query("update taixue_wangke_fenlei set mall_custom='" . t_esc($after) . "' where id='" . (int)$value['id'] . "' ");
-        }
+    if ($rs['mstatus'] === null || $rs['mstatus'] != 1) {
+        $err = "商品未上架";
+        return null;
     }
+    $err = '';
+    return $rs;
 }
 
 $now = date('Y-m-d H:i:s');
@@ -336,9 +339,7 @@ switch ($act) {
     case "dataInit":
         is_admin();
 
-        // 初始化商品、分类
-        cldata_init($touristUID, $user);
-        fldata_init($touristUID);
+        // 商品、分类的店铺配置按需写入（没有行就是默认值），这里不用同步
 
         // 支付配置只补缺项，不覆盖已有配置
         paydata_load($touristUID, $user, true);
@@ -352,82 +353,71 @@ switch ($act) {
         break;
     case "getfenlei":
         shop_must_ready();
-        fldata_init($touristUID);
 
-        $fenlei_result = $DB->query("select * from taixue_wangke_fenlei where status=1 order by time desc");
-        $fenlei_data = array();
+        // 管理员下架的分类、店铺隐藏的分类不显示；店铺没配置过的分类默认显示
+        $fenlei_result = mall_q("select f.id,f.name as fname,m.name as mname from taixue_wangke_fenlei f left join taixue_wangke_mall_fenlei m on m.uid='{$touristUID}' and m.fid=f.id where f.status=1 and (m.status is null or m.status=1) order by f.time desc, f.id desc");
+        $data = array();
         while ($row = $DB->fetch($fenlei_result)) {
-            $fenlei_data[] = $row;
-        }
-        $data = array();
-        foreach ($fenlei_data as $value) {
-            $mall_custom = json_array($value["mall_custom"]);
-            if ($mall_custom === null) {
-                continue;
-            }
-            $idx = mall_find($mall_custom, $touristUID);
-            if ($idx >= 0 && isset($mall_custom[$idx]["status"]) && $mall_custom[$idx]["status"] == 1) {
-                $data[] = array(
-                    "id" => $value["id"],
-                    "name" => isset($mall_custom[$idx]["name"]) ? $mall_custom[$idx]["name"] : $value["name"],
-                );
-            }
-        }
-
-        tourist_out(array('code' => 1, 'data' => $data, 'count' => count($data)));
-
-        break;
-    case "getclass":
-        shop_must_ready();
-        cldata_init($touristUID, $user);
-        $fenlei = post_str('fenlei');
-
-        $class_result = $DB->query("select * from taixue_wangke_class where status=1 order by addtime desc ");
-        $class_data = array();
-        while ($row = $DB->fetch($class_result)) {
-            $class_data[] = $row;
-        }
-
-        $data = array();
-        foreach ($class_data as $value) {
-            $mall_custom = json_array($value["mall_custom"]);
-            if ($mall_custom === null) {
-                continue;
-            }
-            $idx = mall_find($mall_custom, $touristUID);
-            if ($idx < 0) {
-                continue;
-            }
-            $e = $mall_custom[$idx];
-            if (!isset($e["status"]) || $e["status"] != 1) {
-                continue;
-            }
-            if ($fenlei !== '' && (!isset($e["fenlei"]) || (string)$fenlei !== (string)$e["fenlei"])) {
-                continue;
-            }
             $data[] = array(
-                "cid" => $value["cid"],
-                "name" => isset($e["name"]) ? $e["name"] : $value["name"],
-                "price" => isset($e["price"]) ? $e["price"] : '',
-                "getnoun" => $value["getnoun"],
-                "content" => $value["content"],
+                "id" => $row["id"],
+                "name" => $row["mname"] !== null ? $row["mname"] : $row["fname"],
             );
         }
 
         tourist_out(array('code' => 1, 'data' => $data, 'count' => count($data)));
 
         break;
+    // 游客商品列表：分页 + 关键词搜索（名称模糊，纯数字同时匹配商品ID），不带说明（说明用 getinfo 取）
+    case "getclass":
+        shop_must_ready();
+        $fenlei = post_str('fenlei');
+        $keyword = post_str('keyword');
+        $offset = max(0, (int)post_str('offset'));
+        $limit = isset($_POST['limit']) ? min(200, max(1, (int)post_str('limit'))) : 50;
+
+        $where = "m.uid='{$touristUID}' and m.status=1 and c.status=1";
+        if ($fenlei !== '') {
+            $where .= " and m.fenlei='" . t_esc($fenlei) . "'";
+        }
+        if ($keyword !== '') {
+            $like = like_esc($keyword);
+            $where .= ctype_digit($keyword)
+                ? " and (c.cid='" . (int)$keyword . "' or coalesce(m.name,c.name) like '%{$like}%')"
+                : " and coalesce(m.name,c.name) like '%{$like}%'";
+        }
+        // 从店铺的行出发（走 uid,status,sort,cid 索引），再按主键连商品表
+        $from = "from taixue_wangke_mall_class m join taixue_wangke_class c on c.cid=m.cid where {$where}";
+        $total = mall_count("select straight_join count(*) {$from}");
+        $rows = array();
+        $res = mall_q("select straight_join c.cid,c.name as cname,c.price as cprice,c.yunsuan,c.getnoun,m.id as mid,m.name as mname,m.price as mprice {$from} order by m.sort desc, m.cid desc limit {$offset},{$limit}");
+        while ($res && ($row = $DB->fetch($res))) {
+            $rows[] = $row;
+        }
+        $data = mall_visitor_items($rows, row_get($user, 'addprice'), $touristUID, false);
+
+        tourist_out(array('code' => 1, 'data' => $data, 'count' => $total, 'total' => $total));
+
+        break;
+    // 游客选中商品后取详情（含说明）
+    case "getinfo":
+        shop_must_ready();
+        $cid = (int)post_str('cid');
+        $res = mall_q("select straight_join c.cid,c.name as cname,c.price as cprice,c.yunsuan,c.getnoun,c.content,m.id as mid,m.name as mname,m.price as mprice from taixue_wangke_mall_class m join taixue_wangke_class c on c.cid=m.cid where m.uid='{$touristUID}' and m.cid='{$cid}' and m.status=1 and c.status=1 limit 1 ");
+        $row = $res ? $DB->fetch($res) : null;
+        if (!$row) {
+            jsonReturn(-1, "商品不存在或未上架");
+        }
+        $items = mall_visitor_items(array($row), row_get($user, 'addprice'), $touristUID, true);
+
+        tourist_out(array('code' => 1, 'data' => $items[0]));
+
+        break;
     case "get":
         shop_must_ready();
         $cid = (int)post_str('cid');
-        $rs = $DB->get_row("select * from taixue_wangke_class where cid='{$cid}' limit 1 ");
-        if (!$rs || (int)$rs['status'] !== 1) {
-            jsonReturn(-1, "商品不存在或已下架");
-        }
-        $mall_custom = json_array($rs["mall_custom"]);
-        $idx = $mall_custom === null ? -1 : mall_find($mall_custom, $touristUID);
-        if ($idx < 0 || !isset($mall_custom[$idx]["status"]) || $mall_custom[$idx]["status"] != 1) {
-            jsonReturn(-1, "商品未上架");
+        $rs = mall_class_row($touristUID, $cid, $err);
+        if (!$rs) {
+            jsonReturn(-1, $err);
         }
 
         // 一次请求只查第一行账号
@@ -493,19 +483,15 @@ switch ($act) {
             tourist_out(array("code" => -1, "msg" => "访问域名不正确"));
         }
 
-        $class_result = $DB->get_row("select * from taixue_wangke_class where cid='{$cid}' limit 1 ");
-        if (!$class_result || (int)$class_result['status'] !== 1) {
-            tourist_out(array("code" => -1, "msg" => "商品不存在或已下架"));
-        }
-        $mall_custom = json_array($class_result["mall_custom"]);
-        $idx = $mall_custom === null ? -1 : mall_find($mall_custom, $touristUID);
-        if ($idx < 0 || !isset($mall_custom[$idx]["status"]) || $mall_custom[$idx]["status"] != 1) {
-            tourist_out(array("code" => -1, "msg" => "商品未上架"));
+        $class_result = mall_class_row($touristUID, $cid, $err);
+        if (!$class_result) {
+            tourist_out(array("code" => -1, "msg" => $err));
         }
 
-        // 价格：cost 是店主的成本，sale 是游客支付的售价
+        // 价格：cost 是店主的成本，sale 是游客支付的售价（店铺售价缺失或低于成本时按默认售价，和商品列表显示的一致）
         $cost = class_cost($class_result, $user['addprice']);
-        $sale = round((float)(isset($mall_custom[$idx]["price"]) ? $mall_custom[$idx]["price"] : 0), 2);
+        list($sale, $unused) = mall_price($class_result['mprice'], $cost);
+        $sale = round($sale, 2);
         if ($sale <= 0 || $sale < $cost) {
             tourist_out(array("code" => -1, "msg" => "商品价格异常，暂不可下单"));
         }
@@ -606,7 +592,6 @@ switch ($act) {
     // 后台
     case "t_classlist":
         is_admin();
-        cldata_init($touristUID, $user);
 
         $cx = post_arr('cx');
         $page = (int)post_str('page');
@@ -622,40 +607,62 @@ switch ($act) {
         }
         $pageu = ($page - 1) * $pagesize; //当前界面
 
+        // 所有商品（含没配置过的）按商品ID分页；搜索匹配商品原名、店铺里的名称，纯数字同时匹配商品ID
         $name = arr_str($cx, 'name');
-        $sql = " where cid != 0 ";
+        $sql = " where c.cid != 0 ";
         if ($name !== '') {
-            $sql .= " and (name like '%" . t_esc($name) . "%' ) ";
+            $like = like_esc($name);
+            // 店铺里改过名称的商品先在店铺表里找出来（走 uid 索引），再和商品原名一起筛
+            $mids = array();
+            $mres = mall_q("select cid from taixue_wangke_mall_class where uid='{$touristUID}' and name like '%{$like}%' limit 5000");
+            while ($mres && ($mrow = $DB->fetch($mres))) {
+                $mids[] = (int)$mrow['cid'];
+            }
+            $or = " c.name like '%{$like}%' ";
+            if ($mids) {
+                $or .= " or c.cid in (" . implode(',', $mids) . ") ";
+            }
+            if (ctype_digit($name)) {
+                $or .= " or c.cid='" . (int)$name . "' ";
+            }
+            $sql .= " and ({$or}) ";
         }
-        $count1 = (int)$DB->count("select count(*) from taixue_wangke_class {$sql} ");
-        $class_result = $DB->query("select cid,name,price,yunsuan,fenlei,uptime,mall_custom from taixue_wangke_class {$sql} limit $pageu,$pagesize ");
-        $class_data = array();
-        while ($row = $DB->fetch($class_result)) {
-            $class_data[] = $row;
+        $count1 = (int)$DB->count("select count(*) from taixue_wangke_class c {$sql} ");
+        // 先只取这一页的商品ID（不连店铺表、不读大字段），再按ID连店铺表取详情
+        $cids = array();
+        $cres = $DB->query("select c.cid from taixue_wangke_class c {$sql} order by c.cid limit $pageu,$pagesize ");
+        while ($cres && ($crow = $DB->fetch($cres))) {
+            $cids[] = (int)$crow['cid'];
+        }
+        $class_result = false;
+        if ($cids) {
+            $class_result = mall_q("select c.cid,c.name as cname,c.price as cprice,c.yunsuan,c.fenlei as cfenlei,c.uptime,c.status as cstatus,m.id as mid,m.name as mname,m.price as mprice,m.status as mstatus,m.fenlei as mfenlei from taixue_wangke_class c left join taixue_wangke_mall_class m on m.uid='{$touristUID}' and m.cid=c.cid where c.cid in (" . implode(',', $cids) . ") order by c.cid");
+        } else {
+            // 没数据时也确认一下店铺数据表在不在，免得一直显示空列表
+            mall_q("select 1 from taixue_wangke_mall_class where uid='{$touristUID}' limit 1");
         }
 
         $list = array();
-        foreach ($class_data as $value) {
-            $mall_custom = json_array($value["mall_custom"]);
-            if ($mall_custom === null) {
-                continue;
+        $fixes = array();
+        while ($class_result && ($value = $DB->fetch($class_result))) {
+            $cost = class_cost(array('price' => $value['cprice'], 'yunsuan' => $value['yunsuan']), $user['addprice']);
+            list($price, $fix) = mall_price($value['mprice'], $cost);
+            if ($fix && $value['mid'] !== null) {
+                $fixes[$value['cid']] = $price;
             }
-            $idx = mall_find($mall_custom, $touristUID);
-            if ($idx < 0) {
-                continue;
-            }
-            $e = $mall_custom[$idx];
             $list[] = array(
                 "cid" => $value["cid"],
-                "name" => isset($e["name"]) ? $e["name"] : $value["name"],
-                "name2" => $value["name"],
-                "price2" => class_cost($value, $user['addprice']),
-                "price" => isset($e["price"]) ? $e["price"] : '',
-                "fenlei" => isset($e["fenlei"]) ? $e["fenlei"] : '',
+                "name" => $value['mname'] !== null ? $value['mname'] : $value['cname'],
+                "name2" => $value["cname"],
+                "price2" => $cost,
+                "price" => $price,
+                "fenlei" => $value['mfenlei'] !== null ? $value['mfenlei'] : (string)$value['cfenlei'],
                 "uptime" => $value["uptime"],
-                "status" => isset($e["status"]) ? $e["status"] : 0,
+                // 管理员下架的商品一律显示下架
+                "status" => ((int)$value['cstatus'] === 0 || $value['mstatus'] === null) ? 0 : (int)$value['mstatus'],
             );
         }
+        mall_price_save($touristUID, $fixes);
 
         $last_page = ceil($count1 / $pagesize); //取最大页数
         tourist_out(array('code' => 1, 'data' => $list, 'count' => $count1, "current_page" => $page, "last_page" => $last_page, "pagesize" => $pagesize));
@@ -666,19 +673,16 @@ switch ($act) {
         $cid = (int)post_str('cid');
         $data = post_arr('data');
 
-        $class_result = $DB->get_row("select mall_custom,status,price,yunsuan from taixue_wangke_class where cid = '{$cid}' limit 1 ");
+        $class_result = $DB->get_row("select cid,status,price,yunsuan,fenlei from taixue_wangke_class where cid = '{$cid}' limit 1 ");
         if (!$class_result) {
             jsonReturn(-1, "商品不存在");
         }
-        $mall_custom = json_array($class_result["mall_custom"]);
-        $idx = $mall_custom === null ? -1 : mall_find($mall_custom, $touristUID);
-        if ($idx < 0) {
+        if (empty($user['tourist'])) {
             jsonReturn(-1, "请先初始化商城");
         }
 
         // 只允许改这几项
-        $e = $mall_custom[$idx];
-        $changed = 0;
+        $set = array();
         foreach ($data as $key2 => $value2) {
             if (!is_scalar($value2)) {
                 continue;
@@ -688,7 +692,7 @@ switch ($act) {
                 if ((int)$class_result["status"] === 0) {
                     jsonReturn(-1, "管理员已下架，禁止修改");
                 }
-                $e['status'] = $value2 === '1' ? 1 : 0;
+                $set['status'] = $value2 === '1' ? 1 : 0;
             } elseif ($key2 === 'price') {
                 if (!is_numeric($value2) || (float)$value2 < 0) {
                     jsonReturn(-1, "请输入正确的价格！");
@@ -698,33 +702,42 @@ switch ($act) {
                 if (round((float)$value2, 2) < $cost) {
                     jsonReturn(-1, "不可低于成本！");
                 }
-                $e['price'] = round((float)$value2, 2);
+                $set['price'] = round((float)$value2, 2);
             } elseif ($key2 === 'name') {
                 $value2 = cut_str($value2, 100);
                 if ($value2 === '') {
                     jsonReturn(-1, "请输入正确的名称！");
                 }
-                $e['name'] = $value2;
+                if (!utf8_ok($value2)) {
+                    jsonReturn(-1, "内容包含不合法字符");
+                }
+                $set['name'] = $value2;
             } elseif ($key2 === 'fenlei') {
                 $fid = (int)$value2;
                 if (!$DB->get_row("select id from taixue_wangke_fenlei where id='{$fid}' limit 1 ")) {
                     jsonReturn(-1, "分类不存在");
                 }
-                $e['fenlei'] = (string)$fid;
+                $set['fenlei'] = (string)$fid;
             } else {
                 continue;
             }
-            $changed++;
         }
-        if ($changed < 1) {
+        if (count($set) < 1) {
             jsonReturn(-1, "没有可修改的内容");
         }
-        $mall_custom[$idx] = $e;
-        $j = json_encode($mall_custom, JSON_UNESCAPED_UNICODE);
-        if ($j === false) {
-            jsonReturn(-1, "内容包含不合法字符");
+        // 单行写入：该店铺还没有这个商品的行就新建（默认下架，名称跟随商品，分类取商品当前分类，售价取默认售价），有就只改提交的项
+        $cost = class_cost($class_result, $user['addprice']);
+        $ins = array(
+            'name' => isset($set['name']) ? "'" . t_esc($set['name']) . "'" : 'NULL',
+            'price' => "'" . sprintf('%.4F', isset($set['price']) ? $set['price'] : shop_add_price($cost)) . "'",
+            'status' => isset($set['status']) ? (int)$set['status'] : 0,
+            'fenlei' => isset($set['fenlei']) ? "'" . t_esc($set['fenlei']) . "'" : ($class_result['fenlei'] === null || $class_result['fenlei'] === '' ? 'NULL' : "'" . t_esc($class_result['fenlei']) . "'"),
+        );
+        $upd = array();
+        foreach ($set as $k => $v) {
+            $upd[] = "{$k}=VALUES({$k})";
         }
-        $result = $DB->query("update taixue_wangke_class set mall_custom='" . t_esc($j) . "' where cid = '{$cid}' ");
+        $result = mall_q("insert into taixue_wangke_mall_class (uid,cid,name,price,status,fenlei) values ('{$touristUID}','{$cid}'," . $ins['name'] . "," . $ins['price'] . "," . $ins['status'] . "," . $ins['fenlei'] . ") on duplicate key update " . implode(',', $upd));
         if ($result) {
             jsonReturn(1, '修改成功');
         } else {
@@ -734,13 +747,9 @@ switch ($act) {
         break;
     case 't_fllist':
         is_admin();
-        fldata_init($touristUID);
 
-        $fenlei_result = $DB->query("select id,name,status,uptime,time,mall_custom from taixue_wangke_fenlei ");
-        $fenlei_data = array();
-        while ($row = $DB->fetch($fenlei_result)) {
-            $fenlei_data[] = $row;
-        }
+        // 所有分类（含没配置过的）；分类数量有限，不分页
+        $fenlei_result = mall_q("select f.id,f.name as fname,f.status as fstatus,f.time,m.name as mname,m.status as mstatus from taixue_wangke_fenlei f left join taixue_wangke_mall_fenlei m on m.uid='{$touristUID}' and m.fid=f.id order by f.id");
 
         // 每个分类下的商品数
         $cnum = array();
@@ -750,22 +759,14 @@ switch ($act) {
         }
 
         $list = array();
-        foreach ($fenlei_data as $value) {
-            $mall_custom = json_array($value["mall_custom"]);
-            if ($mall_custom === null) {
-                continue;
-            }
-            $idx = mall_find($mall_custom, $touristUID);
-            if ($idx < 0) {
-                continue;
-            }
-            $e = $mall_custom[$idx];
+        while ($fenlei_result && ($value = $DB->fetch($fenlei_result))) {
             $list[] = array(
                 "id" => $value["id"],
-                "name" => isset($e["name"]) ? $e["name"] : $value["name"],
-                "name2" => $value["name"],
-                "status" => isset($e["status"]) ? $e["status"] : 0,
-                "uptime" => $value["uptime"],
+                "name" => $value['mname'] !== null ? $value['mname'] : $value['fname'],
+                "name2" => $value["fname"],
+                // 管理员下架的分类一律显示隐藏；店铺没配置过的分类默认显示
+                "status" => (int)$value['fstatus'] === 0 ? 0 : ($value['mstatus'] === null ? 1 : (int)$value['mstatus']),
+                "uptime" => '',
                 "time" => $value["time"],
                 "cnum" => isset($cnum[(string)$value['id']]) ? $cnum[(string)$value['id']] : 0,
             );
@@ -780,19 +781,16 @@ switch ($act) {
         $id = (int)post_str('id');
         $data = post_arr('data');
 
-        $fenlei_result = $DB->get_row("select mall_custom,status from taixue_wangke_fenlei where id = '{$id}' limit 1 ");
+        $fenlei_result = $DB->get_row("select status from taixue_wangke_fenlei where id = '{$id}' limit 1 ");
         if (!$fenlei_result) {
             jsonReturn(-1, "分类不存在");
         }
-        $mall_custom = json_array($fenlei_result["mall_custom"]);
-        $idx = $mall_custom === null ? -1 : mall_find($mall_custom, $touristUID);
-        if ($idx < 0) {
+        if (empty($user['tourist'])) {
             jsonReturn(-1, "请先初始化商城");
         }
 
         // 只允许改名称和显示状态
-        $e = $mall_custom[$idx];
-        $changed = 0;
+        $set = array();
         foreach ($data as $key2 => $value2) {
             if (!is_scalar($value2)) {
                 continue;
@@ -802,27 +800,29 @@ switch ($act) {
                 if ((int)$fenlei_result["status"] === 0) {
                     jsonReturn(-1, "管理员已下架，禁止修改");
                 }
-                $e['status'] = $value2 === '1' ? 1 : 0;
+                $set['status'] = $value2 === '1' ? 1 : 0;
             } elseif ($key2 === 'name') {
                 $value2 = cut_str($value2, 100);
                 if ($value2 === '') {
                     jsonReturn(-1, "请输入正确的名称！");
                 }
-                $e['name'] = $value2;
+                if (!utf8_ok($value2)) {
+                    jsonReturn(-1, "内容包含不合法字符");
+                }
+                $set['name'] = $value2;
             } else {
                 continue;
             }
-            $changed++;
         }
-        if ($changed < 1) {
+        if (count($set) < 1) {
             jsonReturn(-1, "没有可修改的内容");
         }
-        $mall_custom[$idx] = $e;
-        $j = json_encode($mall_custom, JSON_UNESCAPED_UNICODE);
-        if ($j === false) {
-            jsonReturn(-1, "内容包含不合法字符");
+        // 单行写入：没有这个分类的行就新建（默认显示，名称跟随分类），有就只改提交的项
+        $upd = array();
+        foreach ($set as $k => $v) {
+            $upd[] = "{$k}=VALUES({$k})";
         }
-        $result = $DB->query("update taixue_wangke_fenlei set mall_custom='" . t_esc($j) . "' where id = '{$id}' ");
+        $result = mall_q("insert into taixue_wangke_mall_fenlei (uid,fid,name,status) values ('{$touristUID}','{$id}'," . (isset($set['name']) ? "'" . t_esc($set['name']) . "'" : 'NULL') . "," . (isset($set['status']) ? (int)$set['status'] : 1) . ") on duplicate key update " . implode(',', $upd));
         if ($result) {
             jsonReturn(1, '修改成功');
         } else {
