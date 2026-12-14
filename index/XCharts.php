@@ -579,18 +579,13 @@ if ($islogin != 1 || $userrow['uid'] != 1) {
                 let chartDom = document.getElementById('fenlei_chart_ID');
                 let fenlei_chart = echarts.init(chartDom);
                 // console.log(8,fenlei_chart)
-                for (let i in _this.row.fenlei.fenlei_list) {
-                    _this.fenlei_chart_option.series[0].data[i] = {
-                        name: `${_this.row.fenlei.fenlei_list[i].name}`,
-                        value: _this.row.fenlei.fenlei_list[i].cnum,
-                        children: [],
-                    }
-                    for (let j in _this.row.fenlei.fenlei_list[i].cdata) {
-                        _this.fenlei_chart_option.series[0].data[i].children[j] = {
-                            name: _this.row.fenlei.fenlei_list[i].cdata[j].name,
-                            value: 10,
-                        };
-                    }
+                // 只画分类（接口只返回各分类商品数 cnum，不再带出商品名）
+                const fenleiList = (_this.row.fenlei && _this.row.fenlei.fenlei_list) || [];
+                if (fenleiList.length) {
+                    _this.fenlei_chart_option.series[0].data = fenleiList.map(f => ({
+                        name: `${f.name}`,
+                        value: f.cnum || 0,
+                    }));
                 }
                 console.log(_this.fenlei_chart_option)
                 fenlei_chart.setOption(_this.fenlei_chart_option);

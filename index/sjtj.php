@@ -27,14 +27,14 @@ if ($islogin != 1 || $userrow['uid'] != 1) {
 								</span></span></li>
                           <li class="list-group-item"><i class="glyphicon glyphicon-ok"></i>今日订单<span class="badge label label-black">
                               <?php
-									$a = $DB->count("select count(*) from taixue_wangke_order where addtime>'$jtdate'  ");
-									echo $a."条";
+									// 今日订单数和销售额一次查出（addtime 走 (addtime(19),cid) 索引范围，不对时间列套函数）
+									$todayRow = $DB->get_row("select count(*) as n, sum(fees) as s from taixue_wangke_order where addtime>'$jtdate'  ");
+									echo (int)$todayRow['n']."条";
 									?>
                           </span></span></li>
                           <li class="list-group-item"><i class="glyphicon glyphicon-yen"></i>今日销售<span class="badge label label-black">
                               <?php
-									$zcz = $DB->count("select sum(fees) from taixue_wangke_order where addtime>'$jtdate'  ");
-									echo round((float)$zcz, 2)."元";
+									echo round((float)$todayRow['s'], 2)."元";
 									?>
                           </span></span></li>
 			            </div>
@@ -62,10 +62,22 @@ if ($islogin != 1 || $userrow['uid'] != 1) {
 								<tbody>
 										
 									<?php
+									// 今日单量、总单量各一次 GROUP BY cid，在 PHP 里按 cid 对上商品，避免每个商品 2 次 COUNT
+									$todayCnt = array();
+									$allCnt = array();
+									$q1 = $DB->query("select cid,count(*) as n from taixue_wangke_order where addtime>'$jtdate' group by cid");
+									while ($q1 && ($r1 = $DB->fetch($q1))) {
+										$todayCnt[(int)$r1['cid']] = (int)$r1['n'];
+									}
+									$q2 = $DB->query("select cid,count(*) as n from taixue_wangke_order group by cid");
+									while ($q2 && ($r2 = $DB->fetch($q2))) {
+										$allCnt[(int)$r2['cid']] = (int)$r2['n'];
+									}
 									$b = $DB->query("select cid,name from taixue_wangke_class where status!=0 order by cid");
 									while ($rs = $DB->fetch($b)) {
-										$count1 = $DB->count("select count(*) from taixue_wangke_order where cid='{$rs['cid']}' and addtime>'$jtdate' ");
-										$count2 = $DB->count("select count(*) from taixue_wangke_order where cid='{$rs['cid']}' ");
+										$cidKey = (int)$rs['cid'];
+										$count1 = isset($todayCnt[$cidKey]) ? $todayCnt[$cidKey] : 0;
+										$count2 = isset($allCnt[$cidKey]) ? $allCnt[$cidKey] : 0;
 										echo "<tr>
 										        <td>" . hx($rs['cid']) . "</td>
 										        <td>" . hx($rs['name']) . "</td>
