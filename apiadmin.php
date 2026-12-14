@@ -68,6 +68,86 @@ function huoyuan_money($hy, $cookie, $header, $data)
     return ['ok' => false, 'money' => 0.0, 'msg' => $msg];
 }
 
+// 商品对当前用户的单价（未做 0.001 下限和格式化）。价格列表和下单扣费（act=add）共用，保证显示价 = 扣费价
+// $mijia：该用户该商品的密价行，没有传 null
+function class_user_price($row, $userrow, $mijia)
+{
+    $rate = (float)$userrow['addprice'];
+    $base = (float)$row['price'];
+    $price = $row['yunsuan'] == '+' ? $base + $rate : $base * $rate;
+    $origin = $price;
+    if ($mijia) {
+        $mp = (float)$mijia['price'];
+        if ($mijia['mode'] == 0) {
+            $price = $price - $mp;
+        } elseif ($mijia['mode'] == 1) {
+            $price = ($base - $mp) * $rate;
+        } elseif ($mijia['mode'] == 2) {
+            $price = $mp;
+        }
+        if ($price <= 0) {
+            $price = 0;
+        }
+    }
+    // 密价比原价还高时按原价
+    return $price >= $origin ? $origin : $price;
+}
+
+// 商品列表要查的列：不取 mall_custom 等大字段；说明 content 只在详情里取
+const CLASS_LIST_COLS = 'cid,sort,fenlei,name,noun,getnoun,nocheck,changePass,price,yunsuan,docking,status';
+
+// 把商品行转成前端用的结构；密价一次查出，不再每个商品查一次
+function class_list_items($rows, $userrow, $withContent)
+{
+    global $DB;
+    if (!$rows) {
+        return [];
+    }
+    $cids = implode(',', array_map(function ($r) {
+        return (int)$r['cid'];
+    }, $rows));
+    $mijiaMap = [];
+    $q = $DB->query("select cid,mode,price from taixue_wangke_mijia where uid='" . (int)$userrow['uid'] . "' and cid in ({$cids})");
+    while ($q && ($m = $DB->fetch($q))) {
+        if (!isset($mijiaMap[$m['cid']])) {
+            $mijiaMap[$m['cid']] = $m;
+        }
+    }
+    $items = [];
+    foreach ($rows as $row) {
+        $mijia = isset($mijiaMap[$row['cid']]) ? $mijiaMap[$row['cid']] : null;
+        $price = class_user_price($row, $userrow, $mijia);
+        $item = [
+            'sort' => $row['sort'],
+            'cid' => $row['cid'],
+            'fenlei' => $row['fenlei'],
+            'name' => $mijia ? "【密价】{$row['name']}" : $row['name'],
+            'noun' => $row['noun'],
+            'getnoun' => $row['getnoun'],
+            'nocheck' => $row['nocheck'],
+            'changePass' => $row['changePass'],
+            'price' => $price < 0.001 ? 0.001 : sprintf("%.3f", $price),
+            'status' => $row['status'],
+            'miaoshua' => $row['docking'] == 'nana' ? 1 : 0,
+        ];
+        if ($withContent) {
+            $item['content'] = $row['content'];
+        }
+        $items[] = $item;
+    }
+    return $items;
+}
+
+// 输出 JSON：中文不转义（体积小一半以上）；遇到非法 UTF-8 替换掉，避免整个 json_encode 返回空
+function class_json_exit($data)
+{
+    $flags = JSON_UNESCAPED_UNICODE;
+    if (defined('JSON_INVALID_UTF8_SUBSTITUTE')) {
+        $flags |= JSON_INVALID_UTF8_SUBSTITUTE;
+    }
+    exit(json_encode($data, $flags));
+}
+
 
 
 if (empty($conf) || empty($userrow)) {
@@ -1023,61 +1103,6 @@ switch ($act) {
         }
 
         break;
-    case 'getclass_pl':
-        $a = $DB->query("select * from taixue_wangke_class where status=1 order by sort desc");
-        $data = [];
-        $miaoshua = '';
-        while ($row = $DB->fetch($a)) {
-            if ($row['yunsuan'] == "*") {
-                $price = round($row['price'] * $userrow['addprice'], 20);
-                $price1 = $price;
-            } elseif ($row['yunsuan'] == "+") {
-                $price = round($row['price'] + $userrow['addprice'], 20);
-                $price1 = $price;
-            } else {
-                $price = round($row['price'] * $userrow['addprice'], 20);
-                $price1 = $price;
-            }
-            //密价
-            $mijia = $DB->get_row("select * from taixue_wangke_mijia where uid='{$userrow['uid']}' and cid='{$row['cid']}' ");
-            if ($mijia) {
-                if ($mijia['mode'] == 0) {
-                    $price = round($price - $mijia['price'], 20);
-                    if ($price <= 0) {
-                        $price = 0;
-                    }
-                } elseif ($mijia['mode'] == 1) {
-                    $price = round(($row['price'] - $mijia['price']) * $userrow['addprice'], 20);
-                    if ($price <= 0) {
-                        $price = 0;
-                    }
-                } elseif ($mijia['mode'] == 2) {
-                    $price = $mijia['price'];
-                    if ($price <= 0) {
-                        $price = 0;
-                    }
-                }
-                $row['name'] = "【密价】{$row['name']}";
-            }
-            if ($price >= $price1) { //密价价格大于原价，恢复原价
-                $price = $price1;
-            }
-            
-            $price = round($price, 3);
-            $data[] = array(
-                'sort' => $row['sort'],
-                'cid' => $row['cid'],
-                'name' => $row['name'],
-                'noun' => $row['noun'],
-                'price' => $price,
-                'content' => $row['content'],
-                'status' => $row['status'],
-                'miaoshua' => $miaoshua
-            );
-        }
-        $data = array('code' => 1, 'data' => $data);
-        exit(json_encode($data));
-        break;
         // 提交订单
     case 'add':
 
@@ -1100,37 +1125,9 @@ switch ($act) {
 
         $data_count = count($data);
         $DB->query("update taixue_wangke_user set xd1=xd1+$data_count where uid='{$userrow['uid']}' ");
-        if ($rs['yunsuan'] == "*") {
-            $danjia = round($rs['price'] * $userrow['addprice'], 20);
-        } elseif ($rs['yunsuan'] == "+") {
-            $danjia = round($rs['price'] + $userrow['addprice'], 20);
-        } else {
-            $danjia = round($rs['price'] * $userrow['addprice'], 20);
-        }
-        $danjia1 = $danjia;
-        //密价
+        // 单价算法与商品列表共用（含密价）
         $mijia = $DB->get_row("select * from taixue_wangke_mijia where uid='{$userrow['uid']}' and cid='$cid' ");
-        if ($mijia) {
-            if ($mijia['mode'] == 0) {
-                $danjia = round($danjia - $mijia['price'], 20);
-                if ($danjia <= 0) {
-                    $danjia = 0;
-                }
-            } elseif ($mijia['mode'] == 1) {
-                $danjia = round(($rs['price'] - $mijia['price']) * $userrow['addprice'], 20);
-                if ($danjia <= 0) {
-                    $danjia = 0;
-                }
-            } elseif ($mijia['mode'] == 2) {
-                $danjia = $mijia['price'];
-                if ($danjia <= 0) {
-                    $danjia = 0;
-                }
-            }
-        }
-        if ($danjia >= $danjia1) { //密价价格大于原价，恢复原价（与价格列表一致）
-            $danjia = $danjia1;
-        }
+        $danjia = class_user_price($rs, $userrow, $mijia);
 
         if ($danjia == 0 || $userrow['addprice'] < 0.01) {
             exit('{"code":-1,"msg":"大佬，我得罪不起您，我小本生意，有哪里得罪之处，还望多多包涵"}');
@@ -1604,195 +1601,43 @@ switch ($act) {
         }
         exit(json_encode($result, true));
         break;
-        // 获取商品
+        // 商品列表（下单页、订单页的平台下拉框）：服务端搜索 + 分页，商品多时不再一次全部返回
+        //   id：分类，空为全部；keyword：按名称搜索，纯数字时也按 cid 匹配；offset/limit：分页，limit 默认 50、最多 200
+        //   返回 data（不含说明 content，选中后用 getclassinfo 取）和 total（符合条件的总数）
     case 'getclass':
-        $a = $DB->query("select * from taixue_wangke_class where status=1 order by sort asc");
-        $cids = [];
-        $data = [];
-        while ($row = $DB->fetch($a)) {
-            if ($row['docking'] == 'nana') {
-                $miaoshua = 1;
-            } else {
-                $miaoshua = 0;
-            }
-
-            if ($row['yunsuan'] == "*") {
-                $price = round($row['price'] * $userrow['addprice'], 20);
-                $price1 = $price;
-            } elseif ($row['yunsuan'] == "+") {
-                $price = round($row['price'] + $userrow['addprice'], 20);
-                $price1 = $price;
-            } else {
-                $price = round($row['price'] * $userrow['addprice'], 20);
-                $price1 = $price;
-            }
-            //密价
-            $mijia = $DB->get_row("select * from taixue_wangke_mijia where uid='{$userrow['uid']}' and cid='{$row['cid']}' ");
-            if ($mijia) {
-                if ($mijia['mode'] == 0) {
-                    $price = round($price - $mijia['price'], 20);
-                    if ($price <= 0) {
-                        $price = 0;
-                    }
-                } elseif ($mijia['mode'] == 1) {
-                    $price = round(($row['price'] - $mijia['price']) * $userrow['addprice'], 20);
-                    if ($price <= 0) {
-                        $price = 0;
-                    }
-                } elseif ($mijia['mode'] == 2) {
-                    $price = $mijia['price'];
-                    if ($price <= 0) {
-                        $price = 0;
-                    }
-                }
-                $row['name'] = "【密价】{$row['name']}";
-            }
-            if ($price >= $price1) { //密价价格大于原价，恢复原价
-                $price = $price1;
-            }
-
-            $price = $price < 0.001 ? 0.001: sprintf("%.3f", $price);
-
-            $cids[] = $row['cid'];
-            $data[$row['cid']] = array(
-                'sort' => $row['sort'],
-                'cid' => $row['cid'],
-                'fenlei' => $row['fenlei'],
-                'name' => $row['name'],
-                'noun' => $row['noun'],
-                'getnoun' => $row['getnoun'],
-                'nocheck' => $row['nocheck'],
-                'changePass' => $row['changePass'],
-                'price' => $price,
-                'content' => $row['content'],
-                'status' => $row['status'],
-                'order' => 0,
-                'miaoshua' => $miaoshua
-            );
-        }
-        if (!empty($cids)) {
-            $cidStr = implode("','", $cids);
-            $order = $DB->query("SELECT cid, COUNT(*) as order_count FROM taixue_wangke_order WHERE cid IN ('{$cidStr}') GROUP BY cid");
-
-            // 将查询结果分配到对应的 cid 上
-            while ($orderRow = $DB->fetch($order)) {
-                $data[$orderRow['cid']]['order'] = $orderRow['order_count'];
-            }
-        }
-        $data = array_values($data);
-        usort($data, function ($a, $b) {
-            return $a['sort'] - $b['sort'];
-        });
-        $data = array('code' => 1, 'data' => $data);
-        exit(json_encode($data));
-
-        break;
-        // 获取商品分类
     case 'getclassfl':
-        $fenlei = isset($_POST['id']) ? trim(strip_tags(daddslashes($_POST['id']))) : '';
-        if ($fenlei == "") {
-            $a = $DB->query("select * from taixue_wangke_class where status=1 order by sort desc");
-        } else {
-            $a = $DB->query("select * from taixue_wangke_class where status=1 and fenlei='$fenlei' order by sort desc");
+        $fenlei = (isset($_POST['id']) && !is_array($_POST['id'])) ? trim((string)$_POST['id']) : '';
+        $keyword = (isset($_POST['keyword']) && !is_array($_POST['keyword'])) ? trim((string)$_POST['keyword']) : '';
+        $offset = isset($_POST['offset']) ? max(0, (int)$_POST['offset']) : 0;
+        $limit = isset($_POST['limit']) ? min(200, max(1, (int)$_POST['limit'])) : 50;
+        $where = "status=1";
+        if ($fenlei !== '') {
+            $where .= " and fenlei='" . $DB->escape($fenlei) . "'";
         }
-
-        $cids = [];
-        $data = [];
-
-        while ($row = $DB->fetch($a)) {
-            if ($row['docking'] == 'nana') {
-                $miaoshua = 1;
-            } else {
-                $miaoshua = 0;
-            }
-
-            if ($row['yunsuan'] == "*") {
-                $price = round($row['price'] * $userrow['addprice'], 20);
-                $price1 = $price;
-            } elseif ($row['yunsuan'] == "+") {
-                $price = round($row['price'] + $userrow['addprice'], 20);
-                $price1 = $price;
-            } else {
-                $price = round($row['price'] * $userrow['addprice'], 20);
-                $price1 = $price;
-            }
-            //密价
-            $mijia = $DB->get_row("select * from taixue_wangke_mijia where uid='{$userrow['uid']}' and cid='{$row['cid']}' ");
-            if ($mijia) {
-                if ($mijia['mode'] == 0) {
-                    $price = round($price - $mijia['price'], 20);
-                    if ($price <= 0) {
-                        $price = 0;
-                    }
-                } elseif ($mijia['mode'] == 1) {
-                    $price = round(($row['price'] - $mijia['price']) * $userrow['addprice'], 20);
-                    if ($price <= 0) {
-                        $price = 0;
-                    }
-                } elseif ($mijia['mode'] == 2) {
-                    $price = $mijia['price'];
-                    if ($price <= 0) {
-                        $price = 0;
-                    }
-                }
-                $row['name'] = "【密价】{$row['name']}";
-            }
-            if ($price >= $price1) { //密价价格大于原价，恢复原价
-                $price = $price1;
-            }
-
-            //全站一个价
-            if (isset($row['suo']) && $row['suo'] != 0) {
-                $price = $row['suo'];
-            }
-
-            $price = $price < 0.001 ? 0.001: sprintf("%.3f", $price);
-
-            $cids[] = $row['cid'];
-            $data[$row['cid']] = array(
-                'sort' => $row['sort'],
-                'cid' => $row['cid'],
-                'fenlei' => $row['fenlei'],
-                'name' => $row['name'],
-                'noun' => $row['noun'],
-                'getnoun' => $row['getnoun'],
-                'nocheck' => $row['nocheck'],
-                'changePass' => $row['changePass'],
-                'price' => $price,
-                'content' => $row['content'],
-                'status' => $row['status'],
-                'order' => 0,
-                'miaoshua' => $miaoshua
-            );
+        if ($keyword !== '') {
+            // LIKE 里的 % _ \ 按普通字符匹配
+            $like = $DB->escape(addcslashes($keyword, '%_\\'));
+            $where .= ctype_digit($keyword)
+                ? " and (cid='" . (int)$keyword . "' or name like '%{$like}%')"
+                : " and name like '%{$like}%'";
         }
-        // foreach ($data as $key => $row) {
-        //     $sort[$key]  = $row['sort'];
-        //     $cid[$key] = $row['cid'];
-        //     $name[$key] = $row['name'];
-        //     $noun[$key] = $row['noun'];
-        //     $getnoun[$key] = $row['getnoun'];
-        //     $price[$key] = $row['price'];
-        //     $info[$key] = $row['info'];
-        //     $content[$key] = $row['content'];
-        //     $status[$key] = $row['status'];
-        //     $miaoshua[$key] = $row['miaoshua'];
-        // }
-        if (!empty($cids)) {
-            $cidStr = implode("','", $cids);
-            $order = $DB->query("SELECT cid, COUNT(*) as order_count FROM taixue_wangke_order WHERE cid IN ('{$cidStr}')  GROUP BY cid");
-
-            // 将查询结果分配到对应的 cid 上
-            while ($orderRow = $DB->fetch($order)) {
-                $data[$orderRow['cid']]['order'] = $orderRow['order_count'];
-            }
+        $total = (int)$DB->count("select count(*) from taixue_wangke_class where {$where}");
+        $rows = [];
+        $q = $DB->query("select " . CLASS_LIST_COLS . " from taixue_wangke_class where {$where} order by sort asc, cid asc limit {$offset},{$limit}");
+        while ($q && ($row = $DB->fetch($q))) {
+            $rows[] = $row;
         }
-        $data = array_values($data);
-        usort($data, function ($a, $b) {
-            return $a['sort'] - $b['sort'];
-        });
-        $data = array('code' => 1, 'data' => $data);
-        exit(json_encode($data));
-
+        class_json_exit(['code' => 1, 'data' => class_list_items($rows, $userrow, false), 'total' => $total]);
+        break;
+        // 单个商品详情（含说明），下单页选中商品后调用
+    case 'getclassinfo':
+        $cid = isset($_POST['cid']) ? (int)$_POST['cid'] : 0;
+        $row = $cid > 0 ? $DB->get_row("select " . CLASS_LIST_COLS . ",content from taixue_wangke_class where cid='{$cid}' and status=1 limit 1") : null;
+        if (!$row) {
+            jsonReturn(-1, "商品不存在或已下架");
+        }
+        $items = class_list_items([$row], $userrow, true);
+        class_json_exit(['code' => 1, 'data' => $items[0]]);
         break;
         // 商品删除
     case 'class_del':

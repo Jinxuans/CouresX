@@ -16,6 +16,7 @@ if ($fllx === '1' || $fllx === '2') {
 ?>
 
 <script src="assets/js/aes.js"></script>
+<script src="assets/js/class-picker.js"></script>
 
 <style>
     .lioverhide {
@@ -52,8 +53,9 @@ if ($fllx === '1' || $fllx === '2') {
                     </el-radio-group>
                 </el-form-item>
                 <el-form-item label="选择平台">
-                    <el-select v-model="cid" filterable @change="tips" popper-class="lioverhide" placeholder="点击选择下单平台" style="width:100%">
-                        <el-option v-for="c in class1" :key="c.cid" :label="c.name + '(' + c.price + '积分)'" :value="c.cid"></el-option>
+                    <el-select v-model="cid" filterable remote :remote-method="searchClass" :loading="classLoading" @change="tips" popper-class="lioverhide" placeholder="点击选择下单平台，可输入名称或 ID 搜索" style="width:100%">
+                        <el-option v-for="c in classOptions" :key="c.cid" :label="c.name + '(' + c.price + '积分)'" :value="c.cid"></el-option>
+                        <el-option v-if="classMoreText" disabled :value="-1" :label="classMoreText"></el-option>
                     </el-select>
                 </el-form-item>
                 <el-form-item label="信息填写">
@@ -128,12 +130,12 @@ if ($fllx === '1' || $fllx === '2') {
 
 <script>
     const app = Vue.createApp({
+        mixins: [classPicker({ fenlei: vm => vm.fid })],
         data() {
             return {
                 fllx: <?= json_encode($fllx) ?>,
                 fenleiList: <?= json_encode($fenleiList) ?>,
                 fid: '',
-                class1: [],
                 cid: '',
                 userinfo: '',
                 content: '',
@@ -154,45 +156,24 @@ if ($fllx === '1' || $fllx === '2') {
             }
         },
         methods: {
-            getclass() {
-                const load = layer.load(0);
-                axios.post('/apiadmin.php?act=getclass').then(r => {
-                    layer.close(load);
-                    if (r.data && r.data.code == 1) {
-                        this.class1 = r.data.data;
-                    } else {
-                        layer.msg(r.data && r.data.msg ? r.data.msg : '获取平台列表失败', { icon: 2 });
-                    }
-                }).catch(() => {
-                    layer.close(load);
-                    layer.msg('获取平台列表失败，请刷新重试', { icon: 2 });
-                });
-            },
             fenlei(id) {
-                const load = layer.load(0);
-                axios.post('/apiadmin.php?act=getclassfl', { id: id }, { emulateJSON: true }).then(r => {
-                    layer.close(load);
-                    if (r.data && r.data.code == 1) {
-                        this.class1 = r.data.data;
-                        // 已选的平台不在这个分类里，清掉
-                        if (!this.class1.some(c => c.cid == this.cid)) {
-                            this.cid = '';
-                            this.tips('');
-                        }
-                    } else {
-                        layer.msg(r.data && r.data.msg ? r.data.msg : '获取平台列表失败', { icon: 2 });
-                    }
-                }).catch(() => {
-                    layer.close(load);
-                    layer.msg('获取平台列表失败，请刷新重试', { icon: 2 });
-                });
+                // 已选的平台不在这个分类里，清掉
+                if (this.classOutOfFenlei(id)) {
+                    this.cid = '';
+                    this.tips('');
+                }
+                this.searchClass('');
             },
-            // 选了平台：显示说明；之前的查询结果属于别的平台，清掉
+            // 选了平台：取详情显示说明；之前的查询结果属于别的平台，清掉
             tips(cid) {
-                const c = this.class1.find(x => x.cid == cid);
-                this.content = c && c.content != null ? String(c.content) : '';
+                this.content = '';
                 this.row = [];
                 this.check_row = [];
+                this.pickClass(cid).then(info => {
+                    if (info) {
+                        this.content = info.content != null ? String(info.content) : '';
+                    }
+                });
             },
             courseList(rs) {
                 return rs.code == 1 && Array.isArray(rs.data) ? rs.data : [];
@@ -280,7 +261,7 @@ if ($fllx === '1' || $fllx === '2') {
         },
         mounted() {
             $('#app').show();
-            this.getclass();
+            this.searchClass('');
         }
     });
     app.use(ElementPlus);

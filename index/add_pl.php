@@ -7,6 +7,7 @@ $_SESSION['addsalt'] = $addsalt;
 ?>
 
 <script src="assets/js/aes.js"></script>
+<script src="assets/js/class-picker.js"></script>
 
 <style>
     .el-col {
@@ -150,14 +151,15 @@ $_SESSION['addsalt'] = $addsalt;
                             <!--<label class="col-sm-2 control-label">平台</label>-->
                             <div class="">
                                 <!--<select class="form-control" v-model="cid" @change="tips(cid);">-->
-                                <el-select id="select"  v-model="cid" @change="tips(cid)" popper-class="lioverhide" :popper-append-to-body="false" filterable placeholder="先选渠道，再选平台，支持搜索" style="scroll 99%;width:100%">
+                                <el-select id="select"  v-model="cid" @change="tips(cid)" popper-class="lioverhide" :popper-append-to-body="false" filterable remote :remote-method="searchClass" :loading="classLoading" placeholder="先选渠道，再选平台，可输入名称或 ID 搜索" style="scroll 99%;width:100%">
 
-                                    <el-option v-for="class2 in class1" :key="class2.cid" :label="class2.name+'('+class2.price+'积分)'" :value="class2.cid">
+                                    <el-option v-for="class2 in classOptions" :key="class2.cid" :label="class2.name+'('+class2.price+'积分)'" :value="class2.cid">
                                         <div style="position: relative;">
                                             <div style="float: left; width: 92%; overflow: auto;">{{ class2.name }}</div>
                                             <div style="color: rgb(132, 146, 166); font-size: 13px; z-index: 1; position: absolute; right: 0;">{{ parseFloat(class2.price)?class2.price:"免费"}}</div>
                                         </div>
                                     </el-option>
+                                    <el-option v-if="classMoreText" disabled :value="-1" :label="classMoreText"></el-option>
 
                                 </el-select>
                             </div>
@@ -199,7 +201,7 @@ $_SESSION['addsalt'] = $addsalt;
                             </div>
                         </div>
                         
-                        <template v-if="class1.length > 0">
+                        <template v-if="classOptions.length > 0">
                             <div class="" style="margin-bottom:10px; text-align: right;" v-if="nowGlass.nocheck">
                                 <button type="button" @click="add" class="layui-btn layui-bg-blue" :class="{'layui-btn-disabled': submitting}" :disabled="submitting">
                                     <i class="layui-icon layui-icon-release"></i> 提交
@@ -383,6 +385,7 @@ $_SESSION['addsalt'] = $addsalt;
     const BAD_COURSE_RE = /错误|异常|失败/;
 
     const app = Vue.createApp({
+        mixins: [classPicker({ fenlei: vm => vm.fid })],
         data(){
             return{
                 fid: '',
@@ -394,7 +397,6 @@ $_SESSION['addsalt'] = $addsalt;
                 check_row: [],
                 userinfo: '',
                 cid: '',
-                class1: [],
                 content: '',
                 user_money: 0,
                 qd_notice: <?= json_encode(!empty($conf['qd_notice_open'])) ?>,
@@ -404,13 +406,12 @@ $_SESSION['addsalt'] = $addsalt;
                 useMoneyAnim: false, // 扣费动画
                 querying: false, // 查课中
                 submitting: false, // 提交中
-                fenleiSeq: 0, // 分类请求序号，丢弃快速切换时的旧响应
             }
         },
         computed: {
-            // 当前商品；返回副本，不在 computed 里改 class1 的数据
+            // 当前商品；返回副本，不在 computed 里改原数据
             nowGlass(){
-                const nowGlass = this.class1.find(i => i.cid == this.cid);
+                const nowGlass = this.classOptions.find(i => i.cid == this.cid);
                 return nowGlass ? Object.assign({}, nowGlass, { nocheck: Number(nowGlass.nocheck) }) : {};
             },
             active_rs_key() {
@@ -708,76 +709,36 @@ $_SESSION['addsalt'] = $addsalt;
             },
             fenlei: function() {
                 const _this = this;
-                setTimeout(()=>{
-                    const seq = ++_this.fenleiSeq;
-                    var load = layer.load(0);
-                    axios.post("/apiadmin.php?act=getclassfl", {
-                        id: _this.fid
-                    }, {
-                        emulateJSON: true
-                    }).then(function(r) {
-                        layer.close(load);
-                        if (seq !== _this.fenleiSeq) {
-                            return;
-                        }
-                        if (r.data.code == 1) {
-                            _this.class1 = r.data.data || [];
-                            // 已选平台不在新分类里就清掉，避免拿旧平台查课/提交
-                            if (!_this.class1.some(i => i.cid == _this.cid)) {
-                                _this.cid = '';
-                                _this.content = '';
-                                _this.resetResult();
-                            }
-                        } else {
-                            layer.msg(r.data.msg, {
-                                icon: 2
-                            });
-                        }
-                    }).catch(function() {
-                        layer.close(load);
-                        layer.msg('网络异常，请重试', {
-                            icon: 2
-                        });
-                    });
-                },0)
-
-            },
-            getclass() {
-                const _this = this;
-                var load = layer.load(0);
-                axios.post("/apiadmin.php?act=getclass").then(function(r) {
-                    layer.close(load);
-                    _this.qd_notice_open();
-                    if (r.data.code == 1) {
-                        _this.class1 = r.data.data || [];
-                    } else {
-                        layer.msg(r.data.msg, {
-                            icon: 2
-                        });
+                // 单选框的 @input 先于 v-model 更新，等 fid 更新后再查
+                setTimeout(() => {
+                    // 已选平台不在新分类里就清掉，避免拿旧平台查课/提交
+                    if (_this.classOutOfFenlei(_this.fid)) {
+                        _this.cid = '';
+                        _this.tips('');
                     }
-                }).catch(function() {
-                    layer.close(load);
-                    layer.msg('网络异常，请刷新重试', {
-                        icon: 2
-                    });
-                });
-
+                    _this.searchClass('');
+                }, 0)
             },
-            // 选平台：换了商品，之前的查课结果作废
-            tips: function() {
+            // 选平台：换了商品，之前的查课结果作废；说明从详情接口取
+            tips: function(cid) {
                 const _this = this;
                 _this.resetResult();
-                const nowGlass = _this.nowGlass;
-                _this.content = nowGlass.content || '';
+                _this.content = '';
                 _this.$notify.closeAll();
-                if (_this.xdsmopen && nowGlass.cid) {
-                    _this.$notify({
-                        title: '说明',
-                        // 商品说明可能来自上游，按文本显示
-                        message: nowGlass.content ? nowGlass.content : '暂无',
-                        position: 'bottom-left'
-                    });
-                }
+                _this.pickClass(cid).then(info => {
+                    if (!info) {
+                        return;
+                    }
+                    _this.content = info.content || '';
+                    if (_this.xdsmopen) {
+                        _this.$notify({
+                            title: '说明',
+                            // 商品说明可能来自上游，按文本显示
+                            message: info.content ? info.content : '暂无',
+                            position: 'bottom-left'
+                        });
+                    }
+                });
             },
         },
         mounted() {
@@ -787,7 +748,7 @@ $_SESSION['addsalt'] = $addsalt;
             $('#app').ready(() => {
                 layer.close(loadIndex);
                 $('#app').show();
-                _this.getclass();
+                _this.searchClass('').then(() => _this.qd_notice_open());
                 _this.money_get();
             })
             

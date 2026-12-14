@@ -3,6 +3,7 @@ $mod = 'blank';
 $title = '订单列表';
 include_once('head.php');
 ?>
+<script src="assets/js/class-picker.js"></script>
 
 <style>
     .pagination .active a {
@@ -116,15 +117,13 @@ include_once('head.php');
 
                         <el-row :gutter="10">
                             <el-col :xs="12" :sm="6">
-                                <el-select @change="get(1)" id="select" v-model="cx.cid" filterable placeholder="请选择状态"
+                                <!-- 平台多时不能全部渲染成选项，改为输入搜索 -->
+                                <el-select @change="rememberClass(cx.cid); get(1)" id="select" v-model="cx.cid" filterable remote
+                                    :remote-method="searchClass" :loading="classLoading" placeholder="所有平台，可输入名称或 ID 搜索"
                                     style="width:100%">
                                     <el-option label="所有平台" value=""></el-option>
-                                    <?php
-                                    $a = $DB->query("select name,cid from taixue_wangke_class where status=1 ");
-                                    while ($row = $DB->fetch($a)) {
-                                        echo '<el-option label="' . htmlspecialchars($row['name'], ENT_QUOTES, 'UTF-8') . '" value="' . intval($row['cid']) . '"></el-option>';
-                                    }
-                                    ?>
+                                    <el-option v-for="c in classOptions" :key="c.cid" :label="c.name" :value="c.cid"></el-option>
+                                    <el-option v-if="classMoreText" disabled :value="-1" :label="classMoreText"></el-option>
                                 </el-select>
                             </el-col>
                             <el-col :xs="12" :sm="6">
@@ -1235,6 +1234,7 @@ include_once('head.php');
     }
 
     const app = Vue.createApp({
+        mixins: [classPicker()],
         data() {
             return {
                 uid: '<?= $userrow['uid'] ?>' === '1' ? true : false,
@@ -1284,6 +1284,7 @@ include_once('head.php');
                     await _this.dl_idname_get();
                 }
                 _this.get(1);
+                _this.searchClass('');
             })
 
             layui.use(function () {
@@ -1628,19 +1629,6 @@ include_once('head.php');
                     return text.split('%').join("");
                 }
                 return false;
-            },
-            getclass: function () {
-                const _this = this;
-                var load = layer.load(0);
-                axios.post("/apiadmin.php?act=getclass").then(function (r) {
-                    layer.close(load);
-                    if (r.data.code == 1) {
-                        _this.class1 = r.data;
-                    } else {
-                        _this.$message.error(r.data.msg);
-                    }
-                });
-
             },
             bs: function (oid) {
                 const _this = this;

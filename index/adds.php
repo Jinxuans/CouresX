@@ -2,6 +2,7 @@
 $title = '无查课交单';
 require_once('head.php');
 ?>
+<script src="assets/js/class-picker.js"></script>
 
 <div class="layui-padding-1" id="app" style="display:none;">
     <div class="layui-card">
@@ -9,8 +10,9 @@ require_once('head.php');
         <div class="layui-card-body">
             <el-form label-width="80px" @submit.prevent>
                 <el-form-item label="选择平台">
-                    <el-select v-model="cid" filterable @change="tips" placeholder="请先选择平台" style="width:100%">
-                        <el-option v-for="c in class1" :key="c.cid" :label="c.name + '（' + c.price + '元）'" :value="c.cid"></el-option>
+                    <el-select v-model="cid" filterable remote :remote-method="searchClass" :loading="classLoading" @change="tips" placeholder="请先选择平台，可输入名称或 ID 搜索" style="width:100%">
+                        <el-option v-for="c in classOptions" :key="c.cid" :label="c.name + '（' + c.price + '元）'" :value="c.cid"></el-option>
+                        <el-option v-if="classMoreText" disabled :value="-1" :label="classMoreText"></el-option>
                     </el-select>
                 </el-form-item>
                 <el-form-item label="说明" v-if="content">
@@ -99,9 +101,9 @@ require_once('head.php');
 
 <script>
     const app = Vue.createApp({
+        mixins: [classPicker()],
         data() {
             return {
-                class1: [],
                 cid: '',
                 content: '',
                 userinfo: '',
@@ -111,29 +113,20 @@ require_once('head.php');
             }
         },
         methods: {
-            getclass() {
-                const load = layer.load(0);
-                axios.post('/apiadmin.php?act=getclass_pl').then(r => {
-                    layer.close(load);
-                    if (r.data && r.data.code == 1) {
-                        this.class1 = r.data.data;
-                    } else {
-                        layer.msg(r.data && r.data.msg ? r.data.msg : '获取平台列表失败', { icon: 2 });
-                    }
-                }).catch(() => {
-                    layer.close(load);
-                    layer.msg('获取平台列表失败，请刷新重试', { icon: 2 });
-                });
-            },
-            // 商品说明可能来自上游，按文本显示
+            // 选中平台后取详情显示说明；说明可能来自上游，按文本显示
             tips(cid) {
-                const c = this.class1.find(x => x.cid == cid);
-                this.content = c && c.content != null ? String(c.content) : '';
+                this.content = '';
+                this.pickClass(cid).then(info => {
+                    if (info) {
+                        this.content = info.content != null ? String(info.content) : '';
+                    }
+                });
             },
             reset() {
                 this.cid = '';
                 this.content = '';
                 this.userinfo = '';
+                this.rememberClass('');
             },
             add() {
                 if (!this.cid) {
@@ -195,7 +188,7 @@ require_once('head.php');
         },
         mounted() {
             $('#app').show();
-            this.getclass();
+            this.searchClass('');
             this.getlog(1);
         }
     });
