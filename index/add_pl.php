@@ -129,21 +129,10 @@ $_SESSION['addsalt'] = $addsalt;
                                     </el-select>
                                 </div>
                             <?php } elseif ($conf['flkg'] == '1' && $conf['fllx'] == '2') { ?>
-                                <div class="">
-                                    <!--<label class="col-sm-2 control-label"></label>-->
-                                    <div class="col-xs-12" style="padding:5px 0;">
-                                        <el-radio-group v-model="fid" size="small" @input="fenlei(fid)" style="width: 100%;">
-                                            <el-row :gutter="5" style="width: 100%;">
-                                                <el-col :xs="<?= 24 / (int)$conf["xs_flhnum"] ?>" :sm="<?= 24 / (int)$conf["pc_flhnum"] ?>">
-                                                    <el-radio label="" border style="width: 100%;">全部</el-radio>
-                                                </el-col>
-                                                <el-col :xs="<?= 24 / (int)$conf["xs_flhnum"] ?>" :sm="<?= 24 / (int)$conf["pc_flhnum"] ?>" v-for="item in fenleiList" :key="item.id">
-                                                    <el-radio :label="item.id" border style="width: 100%;">{{item.name}}</el-radio>
-                                                </el-col>
-                                            </el-row>
-                                        </el-radio-group>
-                                    </div>
-                                </div>
+                                <el-radio-group v-model="fid" size="small" @change="fenlei" class="fenlei-wrap" style="padding:5px 0;">
+                                    <el-radio value="" border>全部</el-radio>
+                                    <el-radio v-for="item in fenleiList" :key="item.id" :value="item.id" border>{{ item.name }}</el-radio>
+                                </el-radio-group>
                             <?php } ?>
                         </div>
                         
@@ -708,16 +697,12 @@ $_SESSION['addsalt'] = $addsalt;
                 layui.form.render('checkbox');
             },
             fenlei: function() {
-                const _this = this;
-                // 单选框的 @input 先于 v-model 更新，等 fid 更新后再查
-                setTimeout(() => {
-                    // 已选平台不在新分类里就清掉，避免拿旧平台查课/提交
-                    if (_this.classOutOfFenlei(_this.fid)) {
-                        _this.cid = '';
-                        _this.tips('');
-                    }
-                    _this.searchClass('');
-                }, 0)
+                // 已选平台不在新分类里就清掉，避免拿旧平台查课/提交
+                if (this.classOutOfFenlei(this.fid)) {
+                    this.cid = '';
+                    this.tips('');
+                }
+                this.searchClass('');
             },
             // 选平台：换了商品，之前的查课结果作废；说明从详情接口取
             tips: function(cid) {

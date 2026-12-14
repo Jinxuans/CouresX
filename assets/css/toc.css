@@ -158,6 +158,27 @@ hr{
     height: 100%;
 }
 
+/* 项目分类单选（批量提交、商城）：样式不变，只是按文字宽度排列，放不下自动换行，不再一个分类占一整行 */
+.fenlei-wrap.el-radio-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    width: 100%;
+}
+
+.fenlei-wrap .el-radio.is-bordered,
+.fenlei-wrap .el-radio.is-bordered + .el-radio.is-bordered {
+    height: auto;
+    min-height: 30px;
+    max-width: 100%;
+    margin: 0;
+    white-space: normal;
+}
+
+.fenlei-wrap .el-radio .el-radio__label {
+    word-break: break-all;
+}
+
 .layadmin-setTheme-side, .layui-side-menu{
     background-color: #ffffff;
 }

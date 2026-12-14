@@ -143,7 +143,7 @@ $_SESSION['addsalt'] = $addsalt;
     													<label class="col-sm-2 control-label">项目分类</label>
     													<!--<div class="col-sm-9">-->
     													<div class="">
-    														<select class="layui-select" v-model="fid" @change="fenlei(id);" style="scroll 99%; border-radius: 8px; width:100%">
+    														<select class="layui-select" v-model="fid" @change="fenlei(fid);" style="scroll 99%; border-radius: 8px; width:100%">
     															<option value="">全部分类</option>
     															<?php
     															$a = $DB->query('select * from taixue_wangke_fenlei where status=1  ORDER BY `sort` ASC');
@@ -163,15 +163,9 @@ $_SESSION['addsalt'] = $addsalt;
     										<!--<label class="col-sm-2 control-label"></label>-->
     										<div class="">
     											<div class="col-xs-12" style="padding:5px 0;">
-    												<el-radio-group v-model="fid" size="small" @input="fenlei(fid)" style="width: 100%;">
-    													<el-row :gutter="5">
-    														<el-col :xs="8" :sm="8" :md="8">
-    															<el-radio label="" border style="width: 100%;">全部</el-radio>
-    														</el-col>
-    														<el-col :xs="8" :sm="8" :md="8" v-for="item in fllist.data" :key="item.id">
-    															<el-radio :label="item.id" border style="width: 100%;">{{item.name}}</el-radio>
-    														</el-col>
-    													</el-row>
+    												<el-radio-group v-model="fid" size="small" @change="fenlei" class="fenlei-wrap">
+    													<el-radio value="" border>全部</el-radio>
+    													<el-radio v-for="item in fllist.data" :key="item.id" :value="item.id" border>{{ item.name }}</el-radio>
     												</el-radio-group>
     											</div>
     										</div>

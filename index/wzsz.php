@@ -797,27 +797,7 @@ if ($islogin != 1 || $userrow['uid'] != 1) {
                                                     } ?>>单选框</option>
 
                             </select>
-                        </div>
-                    </fieldset>
-
-                    <fieldset class="layui-elem-field">
-                        <legend class="layui-font-green" style="width: auto; font-size: 14px; border-bottom: 0px; margin-bottom: 0px;">
-                            <b>电脑端分类每行数量</b>
-                        </legend>
-                        <div class="layui-field-box">
-                            <input type="number" min="0" max="24" class="layui-input" name="pc_flhnum" value="<?= hx($conf['pc_flhnum']) ?>" placeholder="请输入数字" required>
-                            <span class="layui-font-12 layui-font-red">只能输入小于24的正偶数</span>
-                        </div>
-                    </fieldset>
-
-                    <fieldset class="layui-elem-field">
-                        <legend class="layui-font-green" style="width: auto; font-size: 14px; border-bottom: 0px; margin-bottom: 0px;">
-                            <b>手机端页分类每行数量</b>
-                        </legend>
-                        <div class="layui-field-box">
-                            <span class="layui-font-12 layui-font-red">用于解决当商品名称太长时手机端页面显示异常</span>
-                            <input type="number" class="layui-input" name="xs_flhnum" value="<?= hx($conf['xs_flhnum']) ?>" placeholder="请输入数字" required>
-                            <span class="layui-font-12 layui-font-red">只能输入小于24的正偶数</span>
+                            <span class="layui-font-12 layui-font-gray">单选框按分类名称长短自动排列，适合分类不多（约 30 个以内）的站点；分类更多时建议选下拉选择框，可输入搜索</span>
                         </div>
                     </fieldset>
 
