@@ -421,6 +421,13 @@ $real_ip = real_ip();
                                                     接口测试
                                                 </span>
                                             </td>
+                                            <td class="layui-col-xs4 layui-padding-2" lay-href="sysinfo"
+                                                title="系统信息与更新" lay-text="系统信息与更新">
+                                                <span class="icon"><i class="layui-icon layui-icon-upload-circle"></i></span>
+                                                <span class="text layui-font-12 layui-font-green" style="scale: .8;">
+                                                    系统更新
+                                                </span>
+                                            </td>
                                         </tr>
 
                                     </tbody>
@@ -470,7 +477,7 @@ $real_ip = real_ip();
                                         退出登录</a> </li>
                                 <?php if ($userrow['uid'] == 1) { ?>
                                     <li class="layui-font-12" style="border-top:1px solid  rgba(255,255,255,.1)">
-                                        <a href="javascript:(0)" style="font-size: inherit;color:#aaaaaa">
+                                        <a lay-href="sysinfo" lay-text="系统信息与更新" style="font-size: inherit;color:#aaaaaa">
                                             版本：<?php echo $conf['version'] ? $conf['version'] : '无法获取' ?>
                                         </a>
                                     </li>
@@ -605,6 +612,14 @@ $real_ip = real_ip();
 
             </div>
 
+            <?php
+            // 代码里的数据库结构版本比库里记录的新：提醒管理员执行数据库升级（读的是已加载的配置，不额外查库）
+            if ($userrow['uid'] == 1 && (int)(isset($conf['db_schema_version']) ? $conf['db_schema_version'] : 0) < DB_SCHEMA_VERSION) { ?>
+                <div class="layui-bg-orange layui-font-12" style="position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 1001; padding: 4px 12px; border-radius: 0 0 4px 4px;">
+                    程序已更新到 <?= htmlspecialchars(APP_VERSION, ENT_QUOTES, 'UTF-8') ?>，数据库还没有升级。
+                    <a lay-href="sysinfo" lay-text="系统信息与更新" style="color: #fff; text-decoration: underline; cursor: pointer;">去升级</a>
+                </div>
+            <?php } ?>
             <!-- 主体内容 -->
             <div class="layui-body" id="LAY_app_body" style="">
                 <div class="layadmin-tabsbody-item layui-show">

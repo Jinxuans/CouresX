@@ -48,6 +48,9 @@ $confReturn = $DB->query("SELECT * FROM `taixue_wangke_config`");
 while ($row = $DB->fetch($confReturn)) {
 	$conf[$row['v']] = $row['k'];
 }
+// 程序版本以代码里的 version.php 为准（库里的 version 只是安装/升级时记下的值）
+require_once ROOT . 'version.php';
+$conf['version'] = APP_VERSION;
 
 // 是否已跑路（命令行下的后台任务不跳转；登录页、网站设置和后台接口照常可用，站长才能登录后关闭）
 if(PHP_SAPI !== 'cli' && $conf['paolu'] == '1' && !in_array(basename($_SERVER['PHP_SELF']), ["paolu.php", "login.php", "wzsz.php", "apiadmin.php", "runner.php"], true)){

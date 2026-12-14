@@ -3424,6 +3424,53 @@ switch ($act) {
         $data = array('code' => 1, 'data' => $data, "current_page" => (int)$page, "last_page" => $last_page, "count" => (int)$count1, "pagesize" => $pagesize, "uid" => $userrow['uid']);
         exit(json_encode($data));
         break;
+        // 系统信息与更新：版本和待执行的数据库变更（仅管理员，只读）
+    case 'sys_info':
+        is_admin();
+        require_once __DIR__ . '/confing/schema.php';
+        if (!($DB->link instanceof mysqli)) {
+            jsonReturn(-1, "当前数据库驱动不是 mysqli，无法检查数据库结构");
+        }
+        $res = $DB->link->query("SELECT VERSION()");
+        $row = $res ? $res->fetch_row() : null;
+        class_json_exit(['code' => 1, 'data' => [
+            'app_version' => APP_VERSION,
+            'db_schema' => schema_db_version($DB->link),
+            'code_schema' => DB_SCHEMA_VERSION,
+            'php' => PHP_VERSION,
+            'mysql' => $row ? str_replace('-log', '', (string)$row[0]) : '',
+            'plan' => schema_plan($DB->link),
+        ]]);
+        break;
+        // 执行数据库升级：补表、补列、补索引、整理旧数据，需要二次验证密码（仅管理员）
+    case 'sys_upgrade':
+        is_admin();
+        $pass2 = (isset($_POST['pass2']) && is_string($_POST['pass2'])) ? $_POST['pass2'] : '';
+        $verification = isset($conf['verification']) ? (string)$conf['verification'] : '';
+        if ($verification === '' || $pass2 === '' || !hash_equals($verification, $pass2)) {
+            jsonReturn(-1, "二次验证密码错误");
+        }
+        require_once __DIR__ . '/confing/schema.php';
+        if (!($DB->link instanceof mysqli)) {
+            jsonReturn(-1, "当前数据库驱动不是 mysqli，无法升级数据库");
+        }
+        $fromSchema = schema_db_version($DB->link);
+        $result = schema_upgrade($DB->link, [
+            'version' => APP_VERSION,
+            'sitename' => isset($conf['sitename']) ? (string)$conf['sitename'] : '',
+            'verification' => $verification,
+            'serverIP' => isset($conf['serverIP']) ? (string)$conf['serverIP'] : '',
+        ]);
+        if ($result['ok']) {
+            wlog($userrow['uid'], "数据库升级", "数据库结构版本 {$fromSchema} → " . DB_SCHEMA_VERSION . "，程序版本 " . APP_VERSION, 0);
+            class_json_exit(['code' => 1, 'msg' => "数据库升级完成"]);
+        }
+        class_json_exit([
+            'code' => -1,
+            'msg' => $result['busy'] ? $result['errors'][0] : "数据库升级未完成，下列步骤执行失败（修正后可以再次执行）",
+            'errors' => $result['busy'] ? [] : $result['errors'],
+        ]);
+        break;
         // 密价弹窗的代理下拉：按 UID/账号/名称搜索，最多 50 条（仅管理员）
     case 'mijia_users':
         is_admin();
