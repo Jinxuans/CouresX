@@ -25,7 +25,7 @@ function runner_text($escaped) {
 }
 
 function runner_now() {
-    return DateTime::createFromFormat('U.u', microtime(true))->setTimezone(new DateTimeZone('Asia/Shanghai'))->format('Y-m-d H:i:s');
+    return (new DateTime('now', new DateTimeZone('Asia/Shanghai')))->format('Y-m-d H:i:s');
 }
 
 function runner_fail($msg, $code = -1, $http_code = 200) {

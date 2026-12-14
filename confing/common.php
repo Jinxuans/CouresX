@@ -15,8 +15,8 @@ define('ROOT', __DIR__ . DIRECTORY_SEPARATOR);
 // 设置时区
 date_default_timezone_set("Asia/Shanghai");
 
-// 获取详细时间
-$date = DateTime::createFromFormat('U.u', sprintf('%.6F', microtime(true)))->format('Y-m-d H:i:s--u');
+// 当前时间，写库和显示统一用这个格式（上面已设北京时间）
+$date = date('Y-m-d H:i:s');
 
 // 今天
 $jtdate = date("Y-m-d");

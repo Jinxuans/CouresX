@@ -8,8 +8,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || empty($userrow)) {
     exit("你想干啥？");
 }
 
-$date = (new DateTime('now', new DateTimeZone('Asia/Shanghai')))->format("Y-m-d H:i:s--u");
-
 function is_admin()
 {
     global $userrow;
@@ -36,14 +34,10 @@ function kami_money($price)
     return rtrim(rtrim($s, '0'), '.');
 }
 
-// 时间转换工具
-function dateTime($time,$type=null){
-    // 转换成秒
-    if(!empty($type)){
-        return DateTime::createFromFormat("Y-m-d H:i:s--u", $time)->setTimezone(new DateTimeZone('Asia/Shanghai'))->format("U.u");
-    }
-    // 转换成格式化的日期时间
-    return DateTime::createFromFormat('U.u', sprintf("%.6F", $time))->setTimezone(new DateTimeZone('Asia/Shanghai'))->format("Y-m-d H:i:s--u");
+// 前端传来的毫秒时间戳转成北京时间 Y-m-d H:i:s
+function kami_ms_to_time($ms)
+{
+    return (new DateTime('@' . (int)floor($ms / 1000)))->setTimezone(new DateTimeZone('Asia/Shanghai'))->format('Y-m-d H:i:s');
 }
 
 // 卡密过期检测
@@ -100,7 +94,7 @@ switch ($act) {
         $num = (int)kami_post('num'); // 生成数量
         $price = (float)kami_post('price'); // 每个金额
         $endtime = kami_post('endtime'); // 过期时间
-        $endtime = !empty($endtime)?dateTime((float)$endtime / 1000):'';
+        $endtime = !empty($endtime) ? kami_ms_to_time((float)$endtime) : '';
         $onlynum = (int)kami_post('onlynum'); // 当前批次卡密每个代理可领数量
         $onlynum = $onlynum > 0 ? (string)$onlynum : '';
 

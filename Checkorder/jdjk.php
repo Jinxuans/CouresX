@@ -102,7 +102,7 @@ function sync_final_statuses()
 
 function sync_now()
 {
-  return DateTime::createFromFormat('U.u', sprintf('%.6F', microtime(true)))->setTimezone(new DateTimeZone('Asia/Shanghai'))->format('Y-m-d H:i:s--u');
+  return (new DateTime('now', new DateTimeZone('Asia/Shanghai')))->format('Y-m-d H:i:s');
 }
 
 function sync_ret($code, $msg)

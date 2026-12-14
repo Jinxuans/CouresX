@@ -44,7 +44,7 @@ if (function_exists('pcntl_async_signals') && function_exists('pcntl_signal')) {
 // 获取当前时间
 function getTimeStamp()
 {
-    return DateTime::createFromFormat('U.u', sprintf('%.6F', microtime(true)))->setTimezone(new DateTimeZone('Asia/Shanghai'))->format("Y-m-d H:i:s--u");
+    return (new DateTime('now', new DateTimeZone('Asia/Shanghai')))->format('Y-m-d H:i:s');
 }
 
 // 写入日志：追加写（最新在文件末尾），每条一行；超过 20MB 时把当前文件改名为 .1（覆盖旧的 .1）再写新文件

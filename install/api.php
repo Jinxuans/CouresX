@@ -1237,6 +1237,15 @@ U校园：<br />
       if ($type !== null && inst_varchar_len($type) < 32) {
         inst_q($mysqli, 'ALTER TABLE taixue_wangke_fenlei MODIFY COLUMN time ' . $tableStructure['taixue_wangke_fenlei']['time'], '修改 fenlei.time', $errors);
       }
+      // 旧版本写入的时间带微秒后缀（2026-12-14 15:46:09--921061），只保留到秒
+      $timeColumns = array('addtime', 'uptime', 'endtime', 'usetime', 'paytime', 'time', 'addTime', 'upTime');
+      foreach ($tableStructure as $tableName => $columns) {
+        foreach ($columns as $columnName => $columnType) {
+          if (in_array($columnName, $timeColumns, true) && stripos(ltrim($columnType), 'VARCHAR') === 0) {
+            inst_q($mysqli, "UPDATE $tableName SET `$columnName` = LEFT(`$columnName`, 19) WHERE `$columnName` LIKE '____-__-__ __:__:__--%'", "去掉 $tableName.$columnName 的微秒后缀", $errors);
+          }
+        }
+      }
     }
 
     inst_ensure_indexes($mysqli, $tableIndexes, $errors);

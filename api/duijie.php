@@ -8,8 +8,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || empty($userrow) ) {
     exit("你想干啥？");
 }
 
-$date = (new DateTime('now', new DateTimeZone('Asia/Shanghai')))->format("Y-m-d H:i:s--u");
-
 // 取一个 POST 字符串参数（去标签、转义），不存在返回空串
 function duijie_post($key)
 {

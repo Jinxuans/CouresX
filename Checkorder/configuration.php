@@ -1,6 +1,6 @@
 <?php
 
-$date = DateTime::createFromFormat('U.u', sprintf('%.6F', microtime(true)))->setTimezone(new DateTimeZone('Asia/Shanghai'))->format("Y-m-d H:i:s--u");
+$date = (new DateTime('now', new DateTimeZone('Asia/Shanghai')))->format('Y-m-d H:i:s');
 function daddslashes($string, $force = 0, $strip = FALSE)
 {
   // PHP 7.2+ 没有 magic_quotes_gpc（get_magic_quotes_gpc() 恒为 false，7.4 起调用还会报弃用）

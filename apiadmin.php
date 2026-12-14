@@ -169,7 +169,6 @@ function is_admin()
 
 $host = $_SERVER['HTTP_HOST'];
 
-$date = DateTime::createFromFormat('U.u', sprintf('%.6F', microtime(true)))->setTimezone(new DateTimeZone('Asia/Shanghai'))->format("Y-m-d H:i:s--u");
 function ensure_fenlei_table()
 {
     global $DB, $date;
@@ -1198,7 +1197,7 @@ switch ($act) {
                     <p><b>密码：' . htmlspecialchars(stripslashes($pass), ENT_QUOTES, 'UTF-8') . '</b></p>
                     <p><b>学校：' . htmlspecialchars(stripslashes($school), ENT_QUOTES, 'UTF-8') . '</b></p>
                     <p><b>课程：' . htmlspecialchars(stripslashes($kcname), ENT_QUOTES, 'UTF-8') . '</b></p>
-                    ' . DateTime::createFromFormat('U.u', sprintf('%.6F', microtime(true)))->setTimezone(new DateTimeZone('Asia/Shanghai'))->format("Y-m-d H:i:s--u");
+                    ' . $date;
                     if (!in_array($email_c, $sentEmails)) {
                         $aa = trim($emails["j"]) == '123456@qq.com' || trim($emails["j"]) == '1@qq.com';
                         $qq = $userrow['qq'];
@@ -3620,12 +3619,16 @@ switch ($act) {
             $f_get = $DB->get_row("select id from taixue_wangke_fenlei where id = '{$fid}' ");
 
             if (!$fid || !$f_get) {
-                $now_time = DateTime::createFromFormat('U.u', sprintf('%.6F', microtime(true)))->setTimezone(new DateTimeZone('Asia/Shanghai'))->format("Y-m-d H:i:s--u");
-                if (!db_try("insert into taixue_wangke_fenlei (sort,name,status,time) values ('-999','新渠道','1','{$now_time}')")) {
+                // 新分类的 id 直接取自增值，不再靠插入时间（带微秒才唯一）反查
+                try {
+                    $newFid = $DB->insert("insert into taixue_wangke_fenlei (sort,name,status,time) values ('-999','新渠道','1','{$date}')");
+                } catch (Throwable $e) {
+                    $newFid = false;
+                }
+                if (!$newFid) {
                     jsonReturn(-1, "新建分类失败");
                 }
-                $f_get = $DB->get_row("select id from taixue_wangke_fenlei where time = '{$now_time}' ");
-                $fid = (int)$f_get['id'];
+                $fid = (int)$newFid;
             }
             $b = $DB->get_row("select * from taixue_wangke_fenlei where id='{$fid}' ORDER BY id DESC LIMIT 0,1");
             $data = $result1["data"];

@@ -9,8 +9,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || empty($userrow)) {
     exit("你想干啥？");
 }
 
-$date = (new DateTime('now', new DateTimeZone('Asia/Shanghai')))->format("Y-m-d H:i:s--u");
-
 function is_admin()
 {
     global $userrow;

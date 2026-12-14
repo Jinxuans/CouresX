@@ -10,7 +10,6 @@ header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type, Authorization");
 
 global $conf;
-$date = DateTime::createFromFormat('U.u', sprintf('%.6F', microtime(true)))->setTimezone(new DateTimeZone('Asia/Shanghai'))->format("Y-m-d H:i:s--u");
 
 // 取 POST 字符串参数（已转义），不是字符串时按空处理
 function api_post_str($name)
