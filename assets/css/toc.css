@@ -179,6 +179,17 @@ hr{
     word-break: break-all;
 }
 
+/* 平台下拉框末尾"下滑加载更多"提示 */
+.el-select-dropdown__item.class-more,
+.el-select-dropdown__item.class-more.is-disabled {
+    height: 30px;
+    line-height: 30px;
+    font-size: 12px;
+    text-align: center;
+    color: var(--el-text-color-regular);
+    cursor: default;
+}
+
 .layadmin-setTheme-side, .layui-side-menu{
     background-color: #ffffff;
 }

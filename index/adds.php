@@ -12,7 +12,7 @@ require_once('head.php');
                 <el-form-item label="选择平台">
                     <el-select v-model="cid" filterable remote :remote-method="searchClass" :loading="classLoading" @change="tips" placeholder="请先选择平台，可输入名称或 ID 搜索" style="width:100%">
                         <el-option v-for="c in classOptions" :key="c.cid" :label="c.name + '（' + c.price + '元）'" :value="c.cid"></el-option>
-                        <el-option v-if="classMoreText" disabled :value="-1" :label="classMoreText"></el-option>
+                        <el-option v-if="classMoreText" v-class-more="onClassMore" class="class-more" disabled :value="-1" :label="classMoreText"></el-option>
                     </el-select>
                 </el-form-item>
                 <el-form-item label="说明" v-if="content">

@@ -123,7 +123,7 @@ include_once('head.php');
                                     style="width:100%">
                                     <el-option label="所有平台" value=""></el-option>
                                     <el-option v-for="c in classOptions" :key="c.cid" :label="c.name" :value="c.cid"></el-option>
-                                    <el-option v-if="classMoreText" disabled :value="-1" :label="classMoreText"></el-option>
+                                    <el-option v-if="classMoreText" v-class-more="onClassMore" class="class-more" disabled :value="-1" :label="classMoreText"></el-option>
                                 </el-select>
                             </el-col>
                             <el-col :xs="12" :sm="6">

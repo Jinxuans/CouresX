@@ -148,7 +148,7 @@ $_SESSION['addsalt'] = $addsalt;
                                             <div style="color: rgb(132, 146, 166); font-size: 13px; z-index: 1; position: absolute; right: 0;">{{ parseFloat(class2.price)?class2.price:"免费"}}</div>
                                         </div>
                                     </el-option>
-                                    <el-option v-if="classMoreText" disabled :value="-1" :label="classMoreText"></el-option>
+                                    <el-option v-if="classMoreText" v-class-more="onClassMore" class="class-more" disabled :value="-1" :label="classMoreText"></el-option>
 
                                 </el-select>
                             </div>
