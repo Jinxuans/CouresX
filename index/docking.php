@@ -2,12 +2,11 @@
 $mod = 'blank';
 $title = '对接文档';
 require_once('head.php');
-// 当前用户的密价，用于对接ID表里显示和下单一致的价格
-$mijiaMap = hx_mijia_map($DB, $userrow['uid']);
 ?>
 
 
 <script src="assets/js/aes.js"></script>
+<script src="assets/js/price-table.js"></script>
 
 <div class="layui-padding-1" id="loglist" style="display:none;">
     <div class="layui-panel">
@@ -487,38 +486,8 @@ if ($type == "courserX") {
         </div>
 
         <div id="kcIDT" style="display:none;">
-            <table class="layui-table" lay-size="sm" style="width: 100%;min-width: 100%;
-						margin:0;">
-
-                <thead>
-                    <tr>
-                        <th class="center" style="width:40px;">对接ID</th>
-                        <th class="center" style="width:40px;">分类ID</th>
-                        <th>平台</th>
-                        <th>说明</th>
-                        <th class="center" style="width:60px;">我的价格
-                            <!--（<?php echo $userrow['addprice'] ?>）-->
-                        </th>
-                        <th v-for="item in row" :key="item.id">{{item.rate}}</th>
-                        <!--<th>排序</th>-->
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php
-                    // 商品名称、说明可能来自上游，一律按文本输出；v-pre 防止被 Vue 当作模板解析
-                    $a = $DB->query("select * from taixue_wangke_class where status=1 order by sort ");
-                    while ($rs = $DB->fetch($a)) {
-                        echo "<tr><td class='center' v-pre>" . hx($rs['cid']) . "</td>
-                                    <td class='center' v-pre>" . hx($rs['fenlei']) . "</td>
-	                     	 	  	<td v-pre>" . hx($rs['name']) . "</td>
-	                     	 	  	<td v-pre style='white-space: pre-wrap;'>" . hx($rs['content']) . "</td>
-	                     	 	  	<td class='center' v-pre>" . hx(hx_class_price($rs, $userrow, $mijiaMap)) . "</td>
-	                     	 	  	
-	                     	 	  	</tr>";
-                    }
-                    ?>
-                </tbody>
-            </table>
+            <!-- 商品多（含说明），由前端按页从接口取，不在服务端一次输出 -->
+            <price-table :columns="cols"></price-table>
         </div>
 
     </div>
@@ -540,7 +509,14 @@ if ($type == "courserX") {
     const app = Vue.createApp({
         data(){
             return{
-                row: []
+                // 对接ID表的列（价格由 price-table 按页从接口取）
+                cols: [
+                    { key: 'cid', label: '对接ID', center: true, width: '40px' },
+                    { key: 'fenlei', label: '分类ID', center: true, width: '40px' },
+                    { key: 'name', label: '平台' },
+                    { key: 'content', label: '说明' },
+                    { key: 'price', label: '我的价格', center: true, width: '60px' },
+                ],
             }
         },
         mounted() {
@@ -578,7 +554,7 @@ if ($type == "courserX") {
             kcIDT_open: function() {
                 layui.use(function() {
                     layer.open({
-                        title: '平台对接ID <span class="layui-font-12 layui-font-red">使用Ctrl+F搜索</span>',
+                        title: '平台对接ID <span class="layui-font-12 layui-font-red">可按名称或ID搜索</span>',
                         type: 1,
                         scrollbar: false,
                         offset: 'r',
@@ -594,6 +570,7 @@ if ($type == "courserX") {
         },
     })
     // -----------------------------
+    app.component('price-table', PriceTable)
     app.use(ElementPlus)
     for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
         app.component(key, component)

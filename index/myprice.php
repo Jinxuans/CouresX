@@ -3,48 +3,15 @@ $mod = 'blank';
 $title = '价格列表';
 require_once ('head.php');
 ?>
+<script src="assets/js/price-table.js"></script>
 
 <div class="app-content-body" id="priceID" style="display: none;">
   <div class=" control layui-padding-1">
     <div class="row">
       <div class="col-sm-12">
         <div class=" panel-default">
-          <div class="table-responsive">
-            <table class="layui-table" lay-size="sm" style="width: max-content;min-width: 100%;
-            margin:0;">
-
-              <thead>
-                <tr>
-                  <th class="center" style="width:40px;">ID</th>
-                  <th class="center" style="width:50px;">我的
-                  </th>
-                  <th>平台名称</th>
-                  <th v-for="(item,index) in row" :key="index">{{row.length?item.rate:''}}</th>
-                  <!--<th>排序</th>-->
-                </tr>
-              </thead>
-              
-              <tbody>
-                <?php
-                // 我的价格和下单时实际扣的一致（运算方式 * / +、密价都算进去）
-                $mijiaMap = hx_mijia_map($DB, $userrow['uid']);
-                $result = $DB->query("select * from taixue_wangke_class where status=1 order by sort ");
-                while ($rs = $DB->fetch($result)) {
-                  // 其他等级的价格按该商品的运算方式换算；商品名按文本输出，v-pre 防止被 Vue 当模板解析
-                  $rateExpr = ($rs['yunsuan'] == '+') ? "(" . json_encode((float)$rs['price']) . " + Number(item.rate))" : "(" . json_encode((float)$rs['price']) . " * Number(item.rate))";
-                  echo "<tr >
-                            <td class='center' v-pre>" . hx($rs['cid']) . "</td>
-                        	    <td class='center' v-pre>" . hx(hx_class_price($rs, $userrow, $mijiaMap)) . "</td>
-                        	    <td v-pre>" . hx($rs['name']) . "</td>
-                      	  	<td  v-for='(item,key) in row' :key='key'>
-                      	  	    {{ row.length? " . $rateExpr . ".toFixed(2) : '1' }}
-                        	    </td>
-                         </tr>";
-                }
-                ?>
-              </tbody>
-            </table>
-          </div>
+          <!-- 商品数量多，表格由前端按页从接口取，不在服务端一次输出 -->
+          <price-table :columns="cols"></price-table>
         </div>
       </div>
     </div>
@@ -61,39 +28,20 @@ require_once ('head.php');
     const app = Vue.createApp({
         data(){
             return{
-                row: [],
+                cols: [
+                    { key: 'cid', label: 'ID', center: true, width: '40px' },
+                    { key: 'price', label: '我的', center: true, width: '50px' },
+                    { key: 'name', label: '平台名称' },
+                    { key: 'levels' },
+                ],
             }
         },
         mounted() {
-          const _this = this;
-            let loadIndex = layer.load(0);
-                $("#priceID").ready(()=>{
-                    layer.close(loadIndex);
-                    $("#priceID").show();
-                    _this.getDengji()
-                })
+            document.getElementById('priceID').style.display = '';
         },
-    methods: {
-      getDengji: function () {
-        const _this = this;
-        layer.load(0);
-        axios.post("/apiadmin.php?act=adddjlist", {
-          emulateJSON: true
-        }).then(function (r) {
-            layer.closeAll('loading');
-          if (r.data.code == 1) {
-            _this.row = r.data.data;
-            console.log('row', _this.row)
-          } else {
-            layer.msg(r.data.msg, {
-              icon: 2
-            });
-          }
-        });
-      },
-    },
     })
     // -----------------------------
+    app.component('price-table', PriceTable)
     app.use(ElementPlus)
     for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
         app.component(key, component)

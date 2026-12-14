@@ -2,7 +2,6 @@
 $mod = 'blank';
 $title = '平台对接';
 include_once ('head.php');
-$mijiaMap = hx_mijia_map($DB, $userrow['uid']);
 $ck = (int)$DB->count("SELECT count(id) FROM `taixue_wangke_log` WHERE type='API查课' AND uid='" . (int)$userrow['uid'] . "' ");
 $xd = (int)$DB->count("SELECT count(id) FROM `taixue_wangke_log` WHERE type='API添加任务' AND uid='" . (int)$userrow['uid'] . "' ");
 $xdbxz = 15;
@@ -220,24 +219,9 @@ $xdb = $ck > 0 ? round($xd / $ck, 4) * 100 : 0;
                     </div>
                     <div class="tab-pane fade" id="kcid">
                         <div class="modal-content">
-                            <div class="table-responsive">
-                                <table class="table table-striped">
-                                    <thead>
-                                        <tr>
-                                            <th>对接ID</th>
-                                            <th>商品名称</th>
-                                            <th>你的价格</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <?php
-                                        $a = $DB->query("select * from taixue_wangke_class where status=1 ");
-                                        while ($rs = $DB->fetch($a)) {
-                                            echo "<tr><td>" . hx($rs['cid']) . "</td><td>" . hx($rs['name']) . "</td><td>" . hx(hx_class_price($rs, $userrow, $mijiaMap)) . "</td></tr>";
-                                        }
-                                        ?>
-                                    </tbody>
-                                </table>
+                            <!-- 商品多，由前端分页从接口取，不在服务端一次输出 -->
+                            <div id="dockPriceTable">
+                                <price-table :columns="cols"></price-table>
                             </div>
                         </div>
                     </div>
@@ -278,12 +262,27 @@ $xdb = $ck > 0 ? round($xd / $ck, 4) * 100 : 0;
 
 <script type="text/javascript" src="assets/LightYear/js/main.min.js"></script>
 <script src="assets/js/aes.js"></script>
+<script src="assets/js/price-table.js"></script>
 
 <?php include_once ($root . '/index/components/footer.php'); ?>
 
 <script>
-    // 页面里的 tab 切换、表格都是静态内容，这里只负责显示页面
+    // 页面里的 tab 切换是静态内容；对接ID表由 price-table 分页加载
     $("#dockID").ready(() => {
         $("#dockID").show();
     });
+    const dockApp = Vue.createApp({
+        data() {
+            return {
+                cols: [
+                    { key: 'cid', label: '对接ID' },
+                    { key: 'name', label: '商品名称' },
+                    { key: 'price', label: '你的价格' },
+                ],
+            }
+        },
+    })
+    dockApp.component('price-table', PriceTable)
+    dockApp.use(ElementPlus)
+    dockApp.mount('#dockPriceTable')
 </script>

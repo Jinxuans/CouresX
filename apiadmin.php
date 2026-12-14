@@ -129,6 +129,9 @@ function class_list_items($rows, $userrow, $withContent)
             'price' => $price < 0.001 ? 0.001 : sprintf("%.3f", $price),
             'status' => $row['status'],
             'miaoshua' => $row['docking'] == 'nana' ? 1 : 0,
+            // 价格表按其它等级换算用：原价和运算方式（* 或 +）
+            'base' => (float)$row['price'],
+            'yunsuan' => $row['yunsuan'] == '+' ? '+' : '*',
         ];
         if ($withContent) {
             $item['content'] = $row['content'];
@@ -1620,13 +1623,15 @@ switch ($act) {
                 ? " and (cid='" . (int)$keyword . "' or name like '%{$like}%')"
                 : " and name like '%{$like}%'";
         }
+        // content=1：每条带说明（价格表、对接文档页用；最多 200 条一页，体积有上限）
+        $withContent = !empty($_POST['content']);
         $total = (int)$DB->count("select count(*) from taixue_wangke_class where {$where}");
         $rows = [];
-        $q = $DB->query("select " . CLASS_LIST_COLS . " from taixue_wangke_class where {$where} order by sort asc, cid asc limit {$offset},{$limit}");
+        $q = $DB->query("select " . CLASS_LIST_COLS . ($withContent ? ",content" : "") . " from taixue_wangke_class where {$where} order by sort asc, cid asc limit {$offset},{$limit}");
         while ($q && ($row = $DB->fetch($q))) {
             $rows[] = $row;
         }
-        class_json_exit(['code' => 1, 'data' => class_list_items($rows, $userrow, false), 'total' => $total]);
+        class_json_exit(['code' => 1, 'data' => class_list_items($rows, $userrow, $withContent), 'total' => $total]);
         break;
         // 单个商品详情（含说明），下单页选中商品后调用
     case 'getclassinfo':
