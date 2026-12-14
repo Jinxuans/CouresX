@@ -1088,8 +1088,10 @@ U校园：<br />
       'taixue_wangke_mijia' => array(
         'mijia_idx_uid_cid' => '(uid, cid)',
       ),
-      // Runner 领单、按账号查进行中的订单、按设备回收订单
+      // Runner 领单、按账号查进行中的订单、按设备回收订单；销量榜按 cid 聚合、按下单时间筛选
       'taixue_wangke_order' => array(
+        'order_idx_cid' => '(cid)',
+        'order_idx_addtime_cid' => '(addtime(19), cid)',
         'runner_idx_platform_cid_status_next' => '(runner_platform, cid, runner_status, dockstatus(16), runner_next_run_at(32), runner_attempts, oid)',
         'runner_idx_account_active' => '(runner_platform, cid, user(64), runner_status, dockstatus(16), oid)',
         'runner_idx_worker_claim' => '(runner_worker_id, runner_status, oid)',

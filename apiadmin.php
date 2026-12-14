@@ -3656,89 +3656,53 @@ switch ($act) {
         }
         break;
     case 'hotsList':
-        $type = (isset($_POST['type']) && !is_array($_POST['type']) && trim(strip_tags($_POST['type'])) !== '') ? trim(strip_tags($_POST['type'])) : 'today';
-        $today = date('Y-m-d');
-
-        $classResult = $DB->query("select * from taixue_wangke_class");
-        $classData = [];
-        while ($row = $DB->fetch($classResult)) {
-            $classData[] = $row;
-        }
-
+        // 销量榜：每个榜一条聚合查询（原来每个商品/代理各 count 一次，商品多时 502）
+        $type = (isset($_POST['type']) && is_string($_POST['type'])) ? trim($_POST['type']) : 'today';
+        $hotsLimit = 15;
         $data = [];
-        switch ($type) {
-            case 'daili':
-                $userResult = $DB->query("select * from taixue_wangke_user where uid!=1");
-                $userData = [];
-                while ($row = $DB->fetch($userResult)) {
-                    $userData[] = $row;
-                }
-                foreach ($userData as $key => $value) {
-                    $orderNum = $DB->count("select count(*) from taixue_wangke_order where uid='{$value['uid']}' ");
-                    $data[] = [
-                        "name" => substr($value["user"], 0, 4) . str_repeat('*', max(0, strlen($value["user"]) - 4)),
-                        "orderNum" => (float)$orderNum,
-                    ];
-                }
-                usort($data, function ($a, $b) {
-                    return $b['orderNum'] <=> $a['orderNum'];
-                });
-                $data = array_slice($data, 0, 15);
-                break;
-            case 'all':
-                foreach ($classData as $key => $value) {
-                    $orderNum = $DB->count("select count(*) from taixue_wangke_order where cid='{$value['cid']}' ");
-                    $data[] = [
-                        "cid" => $value["cid"],
-                        "name" => $value["name"],
-                        "orderNum" => (float)$orderNum,
-                    ];
-                }
-                usort($data, function ($a, $b) {
-                    return $b['orderNum'] <=> $a['orderNum'];
-                });
-                $data = array_slice($data, 0, 15);
-                foreach ($data as $key => $value) {
-                    $data[$key]["orderNum"] = '****' . substr($value["orderNum"], 0, 2);
-                }
-                break;
-            case 'week':
-                foreach ($classData as $key => $value) {
-                    $orderNum = $DB->count("select count(*) from taixue_wangke_order where cid='{$value['cid']}' and YEARWEEK(addtime, 1) = YEARWEEK(NOW(), 1) ");
-                    $data[] = [
-                        "cid" => $value["cid"],
-                        "name" => $value["name"],
-                        "orderNum" => (float)$orderNum,
-                    ];
-                }
-                usort($data, function ($a, $b) {
-                    return $b['orderNum'] <=> $a['orderNum'];
-                });
-                $data = array_slice($data, 0, 15);
-                foreach ($data as $key => $value) {
-                    $data[$key]["orderNum"] = '****' . substr($value["orderNum"], 0, 2);
-                }
-                break;
-            default:
-                foreach ($classData as $key => $value) {
-                    $orderNum = $DB->count("select count(*) from taixue_wangke_order where cid='{$value['cid']}' and Date(addtime) = '{$today}' ");
-                    $data[] = [
-                        "cid" => $value["cid"],
-                        "name" => $value["name"],
-                        "orderNum" => (float)$orderNum,
-                    ];
-                }
-                usort($data, function ($a, $b) {
-                    return $b['orderNum'] <=> $a['orderNum'];
-                });
-                $data = array_slice($data, 0, 15);
-                foreach ($data as $key => $value) {
-                    $data[$key]["orderNum"] = '****' . substr($value["orderNum"], 0, 2);
-                }
-                break;
+
+        if ($type === 'daili') {
+            $rows = $DB->query("select u.user, t.n from (select uid, count(*) as n from taixue_wangke_order where uid != 1 group by uid order by n desc, uid limit {$hotsLimit}) t join taixue_wangke_user u on u.uid = t.uid order by t.n desc, t.uid");
+            while ($rows && ($row = $DB->fetch($rows))) {
+                $data[] = [
+                    "name" => substr($row["user"], 0, 4) . str_repeat('*', max(0, strlen($row["user"]) - 4)),
+                    "orderNum" => (float)$row['n'],
+                ];
+            }
+            exit(json_encode(["code" => 1, "data" => $data], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
         }
 
-        exit(json_encode(["code" => 1, "data" => $data]));
+        // addtime 是 "Y-m-d H:i:s" 字符串，按区间比较可以走索引（旧数据带 --微秒 后缀也落在区间内）
+        if ($type === 'all') {
+            $hotsWhere = '';
+        } elseif ($type === 'week') {
+            // 和原来 YEARWEEK(addtime, 1) 一致：周一 00:00 起的 7 天
+            $weekStart = date('Y-m-d', strtotime('-' . (date('N') - 1) . ' days'));
+            $hotsWhere = "where addtime >= '{$weekStart} 00:00:00' and addtime < '" . date('Y-m-d', strtotime($weekStart . ' +7 days')) . " 00:00:00'";
+        } else {
+            $hotsWhere = "where addtime >= '" . date('Y-m-d') . " 00:00:00' and addtime < '" . date('Y-m-d', strtotime('+1 day')) . " 00:00:00'";
+        }
+
+        // 先按 cid 聚合再取商品名；已删除商品的订单不上榜
+        $rows = $DB->query("select t.cid, c.name, t.n from (select cid, count(*) as n from taixue_wangke_order {$hotsWhere} group by cid) t join taixue_wangke_class c on c.cid = t.cid order by t.n desc, t.cid limit {$hotsLimit}");
+        $hotsCids = [];
+        while ($rows && ($row = $DB->fetch($rows))) {
+            $hotsCids[] = (int)$row['cid'];
+            $data[] = ["cid" => $row['cid'], "name" => $row['name'], "n" => (string)$row['n']];
+        }
+        // 不足 15 个时和原来一样用 0 单的商品补齐，避免榜单空着一直显示"加载中"
+        if (count($data) < $hotsLimit) {
+            $notIn = $hotsCids ? 'where cid not in (' . implode(',', $hotsCids) . ')' : '';
+            $rows = $DB->query("select cid, name from taixue_wangke_class {$notIn} order by cid limit " . ($hotsLimit - count($data)));
+            while ($rows && ($row = $DB->fetch($rows))) {
+                $data[] = ["cid" => $row['cid'], "name" => $row['name'], "n" => '0'];
+            }
+        }
+        foreach ($data as $key => $value) {
+            $data[$key] = ["cid" => $value['cid'], "name" => $value['name'], "orderNum" => '****' . substr($value['n'], 0, 2)];
+        }
+
+        exit(json_encode(["code" => 1, "data" => $data], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
         break;
 }
 $DB->close();

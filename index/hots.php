@@ -232,7 +232,6 @@ require_once('head.php');
             $("#hotsID").ready(()=>{
                 layer.close(loadIndex);
                 $("#hotsID").show();
-                _this.getHots('daili');
                 _this.getHots();
                 setTimeout(()=>{
                     _this.getHots('all');
