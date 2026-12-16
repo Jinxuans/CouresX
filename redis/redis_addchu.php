@@ -153,7 +153,8 @@ function processTask($taskId)
         $sql = "update taixue_wangke_order set `status`='已提交',`dockstatus`=1,`yid`='{$yid}',`remarks`='订单已录入服务器，等待进程自动开始' where oid='{$oid}' and `dockstatus`='0' and `status` not in ({$skipSql})";
         $ok = $DB->query($sql);
         if (!$ok) {
-            // 再次尝试
+            // 上游已受理：回写失败多半是下单这段时间连接断了，重连后再写一次，否则订单留在待对接会被重复下单
+            $DB->ensure();
             $ok = $DB->query($sql);
         }
         $msg = isset($result['msg']) ? $result['msg'] : '';
@@ -173,7 +174,9 @@ function processTask($taskId)
         // 上游货源已停用：不下单，标记清楚；启用货源后由 cron 的 add2 或后台「对接」重新提交
         $DB->query("update taixue_wangke_order set `status`='货源已停用',`dockstatus`=2,`remarks`='上游货源已停用，已跳过下单' where oid='{$oid}' and `dockstatus`='0' and `status` not in ({$skipSql})");
     } else {
-        $DB->query("update taixue_wangke_order set `dockstatus`=2 where oid='{$oid}' and `dockstatus`='0' and `status` not in ({$skipSql})");
+        // 失败原因写进备注，订单列表里能看到为什么没提交上去
+        $remarks = $DB->escape(order_fail_remarks($msg));
+        $DB->query("update taixue_wangke_order set `dockstatus`=2,`remarks`='{$remarks}',`uptime`='" . getTimeStamp() . "' where oid='{$oid}' and `dockstatus`='0' and `status` not in ({$skipSql})");
     }
     writeLog(formatLog($oid, "失败 \r\n返回: {$msg}\r\n" . queueLeft()));
 }
@@ -210,6 +213,17 @@ while (!$stopping && !exitRequested()) {
     }
     $taskId = trim((string) $item[1]);
     if ($taskId === '') {
+        continue;
+    }
+
+    // MySQL 断开（重启、空闲超过 wait_timeout）时先重连；连不上就把任务放回队尾稍后再试，不丢任务
+    if (!$DB->ensure()) {
+        writeLog(formatLog($taskId, "数据库连接已断开且重连失败，任务已放回队列，稍后重试"));
+        try {
+            $redis->rPush($codeType, $taskId);
+        } catch (Throwable $e) {
+        }
+        sleep(5);
         continue;
     }
 

@@ -199,6 +199,17 @@ while (!$stopping && !exitRequested()) {
         continue;
     }
 
+    // MySQL 断开（重启、空闲超过 wait_timeout）时先重连；连不上就把任务放回队尾稍后再试，不丢任务
+    if (!$DB->ensure()) {
+        writeLog(formatLog($taskId, "数据库连接已断开且重连失败，任务已放回队列，稍后重试"));
+        try {
+            $redis->rPush($codeType, $taskId);
+        } catch (Throwable $e) {
+        }
+        sleep(5);
+        continue;
+    }
+
     try {
         $lockIdentifier = acquireTaskLock($redis, $taskId);
         if ($lockIdentifier !== false) {

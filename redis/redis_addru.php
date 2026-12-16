@@ -69,7 +69,8 @@ if ($queueLength == 0) {
     $orders = $DB->query("select oid from taixue_wangke_order where dockstatus='0' and status NOT IN ('已学习','已完成', '已考试', '已退款', '已取消','待支付','待审核') order by oid asc");
     if ($orders) {
         while ($order = $DB->fetch($orders)) {
-            $redis->lPush("addoid", $order['oid']);
+            // 加到队尾（消费者从队头取）：先下的单先提交
+            $redis->rPush("addoid", $order['oid']);
             $i++;
         }
     }

@@ -69,7 +69,7 @@ if ($queueLength == 0) {
     $orders = $DB->query("SELECT oid FROM taixue_wangke_order WHERE dockstatus = 1 AND status NOT IN ('已学习','已完成', '已考试', '已退款', '已取消','待支付','待审核') ORDER BY oid ASC");
     if ($orders) {
         while ($order = $DB->fetch($orders)) {
-            $redis->lPush("oids", $order['oid']);
+            $redis->rPush("oids", $order['oid']);
             $i++;
         }
     }

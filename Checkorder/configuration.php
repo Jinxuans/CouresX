@@ -428,6 +428,13 @@ function order_dockstatus($docking)
   $hy = $DB->get_row("select xdjk from taixue_wangke_huoyuan where hid='{$docking}' limit 1");
   return ($hy && trim((string)$hy['xdjk']) === '') ? '99' : '0';
 }
+// 下单失败时写进订单备注的文字（备注列最长 255 字符，截到 200 字）
+function order_fail_remarks($msg)
+{
+  $msg = is_scalar($msg) ? trim(preg_replace('/\s+/u', ' ', (string)$msg)) : '';
+  $text = '下单失败：' . ($msg === '' ? '未知原因' : $msg);
+  return function_exists('mb_substr') ? mb_substr($text, 0, 200, 'UTF-8') : substr($text, 0, 200);
+}
 include ('ckjk.php');
 include ('xdjk.php');
 function get_cookie($url, $data)

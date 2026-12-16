@@ -50,17 +50,23 @@ if (defined('SQLITE') == true) {
 			$error = $this->link->errorInfo();
 			return '[' . $error[1] . '] ' . $error[2];
 		}
+		function ensure()
+		{
+			return true;
+		}
 	}
 } elseif (extension_loaded('mysqli') && $nomysqli == false) {
 	class DB
 	{
 		var $link = null;
+		private $params = null;
 
 		function __construct($db_host, $db_user, $db_pass, $db_name, $db_port)
 		{
 
 			// PHP 8.1+ 的 mysqli 默认出错抛异常；全站代码按"失败返回 false"编写，这里统一关掉
 			mysqli_report(MYSQLI_REPORT_OFF);
+			$this->params = array($db_host, $db_user, $db_pass, $db_name, $db_port);
 			$this->link = @mysqli_connect($db_host, $db_user, $db_pass, $db_name, $db_port);
 
 			if (!$this->link) {
@@ -73,13 +79,32 @@ if (defined('SQLITE') == true) {
 				die($connectError);
 			}
 			//mysqli_select_db($this->link, $db_name) or die(mysqli_error($this->link));
+			$this->init_link($this->link);
 
-			mysqli_query($this->link, "set sql_mode = ''");
+			return true;
+		}
+		private function init_link($link)
+		{
+			mysqli_query($link, "set sql_mode = ''");
 			//字符转换，读库
-			mysqli_query($this->link, "set character set 'utf8mb4'");
+			mysqli_query($link, "set character set 'utf8mb4'");
 			//写库
-			mysqli_query($this->link, "set names 'utf8mb4'");
-
+			mysqli_query($link, "set names 'utf8mb4'");
+		}
+		// 常驻进程（redis/ 下的消费者）每取一个任务前调用：MySQL 重启、空闲超过 wait_timeout 被断开时重新连接。
+		// 否则断开后每个任务都查不到订单，进程还活着却什么都不做。重连失败返回 false（不退出），调用方稍后再试
+		function ensure()
+		{
+			if ($this->link && @mysqli_query($this->link, 'SELECT 1')) {
+				return true;
+			}
+			list($host, $user, $pass, $name, $port) = $this->params;
+			$link = @mysqli_connect($host, $user, $pass, $name, $port);
+			if (!$link) {
+				return false;
+			}
+			$this->init_link($link);
+			$this->link = $link;
 			return true;
 		}
 		function fetch($q)
@@ -158,6 +183,10 @@ if (defined('SQLITE') == true) {
 			mysql_query("set names 'utf8mb4'");
 
 			return true;
+		}
+		function ensure()
+		{
+			return @mysql_ping($this->link);
 		}
 		function fetch($q)
 		{

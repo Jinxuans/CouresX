@@ -91,13 +91,14 @@ function cron_submit($b, $expect)
     if (isset($result['code']) && $result['code'] == '1') {
         $yid = $DB->escape(isset($result['yid']) ? (string) $result['yid'] : '');
         // 保持订单自己的 hid；只在订单仍是待对接状态时回写
-        $DB->query("update taixue_wangke_order set `status`='进行中',`dockstatus`=1,`yid`='{$yid}',`uptime`='{$now}' where oid='{$oid}' and `dockstatus` in ({$expectSql}) and `status` not in ({$cronSkipSql})");
+        $DB->query("update taixue_wangke_order set `status`='进行中',`dockstatus`=1,`yid`='{$yid}',`remarks`='订单已录入服务器，等待进程自动开始',`uptime`='{$now}' where oid='{$oid}' and `dockstatus` in ({$expectSql}) and `status` not in ({$cronSkipSql})");
         $ok = true;
     } elseif (!empty($result['disabled'])) {
         $DB->query("update taixue_wangke_order set `status`='货源已停用',`dockstatus`=2,`remarks`='上游货源已停用，已跳过下单',`uptime`='{$now}' where oid='{$oid}' and `dockstatus` in ({$expectSql}) and `status` not in ({$cronSkipSql})");
     } else {
         // 失败也刷新 uptime：add2 按 uptime 轮转，一个一直失败的订单不会卡住其它订单
-        $DB->query("update taixue_wangke_order set `dockstatus`=2,`uptime`='{$now}' where oid='{$oid}' and `dockstatus` in ({$expectSql}) and `status` not in ({$cronSkipSql})");
+        $remarks = $DB->escape(order_fail_remarks(isset($result['msg']) ? $result['msg'] : ''));
+        $DB->query("update taixue_wangke_order set `dockstatus`=2,`remarks`='{$remarks}',`uptime`='{$now}' where oid='{$oid}' and `dockstatus` in ({$expectSql}) and `status` not in ({$cronSkipSql})");
     }
     cron_task_unlock($lock, $oid);
     return $ok;
