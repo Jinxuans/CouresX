@@ -1025,6 +1025,8 @@ function schema_indexes()
       // 代理列表按代理数订单、货源列表按货源数订单
       'order_idx_uid' => '(uid)',
       'order_idx_hid' => '(hid)',
+      // 新订单入队（待对接）、同步入队（进行中）、失败重试按对接状态 + 订单状态找订单
+      'order_idx_dockstatus_status' => '(dockstatus(16), status(32), oid)',
       'runner_idx_platform_cid_status_next' => '(runner_platform, cid, runner_status, dockstatus(16), runner_next_run_at(32), runner_attempts, oid)',
       'runner_idx_account_active' => '(runner_platform, cid, user(64), runner_status, dockstatus(16), oid)',
       'runner_idx_worker_claim' => '(runner_worker_id, runner_status, oid)',
@@ -1202,6 +1204,9 @@ function schema_apply($mysqli, $mode, $site, &$errors)
           }
         }
       }
+    } elseif ($fromVersion < 2) {
+      // 结构版本 1 升级后没重启的后台进程还在按旧格式写订单更新时间，再整理一次
+      inst_q($mysqli, "UPDATE taixue_wangke_order SET `uptime` = LEFT(`uptime`, 19) WHERE `uptime` LIKE '____-__-__ __:__:__--%'", "去掉 taixue_wangke_order.uptime 的微秒后缀", $errors);
     }
   }
 
